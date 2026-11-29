@@ -4,7 +4,7 @@ const Category = require("../models/Category");
 const NodeCache = require('node-cache');
 
 // Initialize cache with 5 minutes TTL
-const productCache = new NodeCache({ 
+const productCache = new NodeCache({
   stdTTL: 300, // 5 minutes
   checkperiod: 60,
   useClones: false
@@ -47,7 +47,7 @@ const createProduct = async (req, res) => {
 
     // Validate base64 images (optimized validation)
     const validateImage = (img) => img && !img.startsWith("data:image");
-    
+
     if (productData.mainImage && validateImage(productData.mainImage)) {
       return res.status(400).json({
         success: false,
@@ -98,14 +98,11 @@ const createProduct = async (req, res) => {
   }
 };
 
-// @desc    Get all products (OPTIMIZED with caching)
-// @route   GET /api/products
-// @access  Public
 const getProducts = async (req, res) => {
   try {
     const {
       page = 1,
-      limit = 10,
+      limit, // ডিফল্ট limit দেওয়া হলো না
       sortBy = "createdAt",
       sortOrder = "desc",
       category,
@@ -121,22 +118,25 @@ const getProducts = async (req, res) => {
       offerType,
     } = req.query;
 
-    // Create cache key based on all query params
-    const cacheKey = getCacheKey('products', req.query);
-    
-    // Check cache
-    let cachedData = productCache.get(cacheKey);
+    const parsedLimit = limit ? Math.max(0, parseInt(limit, 10) || 0) : 0; // 0 = সব প্রোডাক্ট
+    const parsedPage = parsedLimit > 0 ? Math.max(1, parseInt(page, 10) || 1) : 1;
+
+    const cacheKey = getCacheKey("products", {
+      ...req.query,
+      page: parsedPage,
+      limit: parsedLimit,
+    });
+
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
-      console.log('✅ Returning cached products');
-      res.set('X-Cache', 'HIT');
-      res.set('Cache-Control', 'public, max-age=300');
+      res.set("X-Cache", "HIT");
+      res.set("Cache-Control", "public, max-age=300");
       return res.status(200).json({
         ...cachedData,
-        cached: true
+        cached: true,
       });
     }
 
-    // Build filter
     const filter = { isActive: true };
 
     if (category) filter.category = category;
@@ -148,14 +148,12 @@ const getProducts = async (req, res) => {
     if (inStock === "true") filter.stock = { $gt: 0 };
     if (offerType) filter.offerType = offerType;
 
-    // Price range
     if (minPrice || maxPrice) {
       filter.price = {};
       if (minPrice) filter.price.$gte = Number(minPrice);
       if (maxPrice) filter.price.$lte = Number(maxPrice);
     }
 
-    // Search optimization
     if (search) {
       filter.$or = [
         { name: { $regex: search, $options: "i" } },
@@ -165,42 +163,42 @@ const getProducts = async (req, res) => {
       ];
     }
 
-    // Pagination
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const sort = { [sortBy]: sortOrder === "desc" ? -1 : 1 };
+    const allowedSortFields = ["createdAt", "price", "name", "rating", "views", "soldCount"];
+    const safeSortBy = allowedSortFields.includes(sortBy) ? sortBy : "createdAt";
+    const sort = { [safeSortBy]: sortOrder === "asc" ? 1 : -1 };
 
-    // Run queries in parallel for better performance
+    let query = Product.find(filter)
+      .populate("category", "name slug")
+      .populate("brand", "name logo")
+      .select("-__v")
+      .lean()
+      .sort(sort)
+      .maxTimeMS(5000);
+
+    if (parsedLimit > 0) {
+      const skip = (parsedPage - 1) * parsedLimit;
+      query = query.skip(skip).limit(parsedLimit);
+    }
+
     const [products, total, brands] = await Promise.all([
-      Product.find(filter)
-        .populate("category", "name slug")
-        .populate('brand', 'name logo')
-        .select('-__v') // Exclude version field
-        .lean() // Use lean for better performance
-        .sort(sort)
-        .skip(skip)
-        .limit(parseInt(limit))
-        .maxTimeMS(5000), // 5 second timeout
+      query,
       Product.countDocuments(filter),
-      Product.distinct("brand", { isActive: true })
+      Product.distinct("brand", { isActive: true }),
     ]);
 
     const response = {
       success: true,
       count: products.length,
       total,
-      page: parseInt(page),
-      pages: Math.ceil(total / parseInt(limit)),
+      page: parsedPage,
+      pages: parsedLimit > 0 ? Math.ceil(total / parsedLimit) : 1,
       filters: { brands },
       data: products,
     };
 
-    // Cache the response
     productCache.set(cacheKey, response);
-    
-    // Set cache headers
-    res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
-    res.set('X-Cache', 'MISS');
-    res.set('X-Response-Time', Date.now());
+    res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=60");
+    res.set("X-Cache", "MISS");
 
     res.status(200).json(response);
   } catch (error) {
@@ -219,7 +217,7 @@ const getProductById = async (req, res) => {
   try {
     const { id } = req.params;
     const cacheKey = getCacheKey('product', { id });
-    
+
     // Check cache
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
@@ -346,7 +344,7 @@ const deleteProduct = async (req, res) => {
     });
 
     await product.deleteOne();
-    
+
     // Clear all caches
     clearProductCaches();
 
@@ -370,9 +368,9 @@ const getProductsByCategory = async (req, res) => {
   try {
     const { categoryId } = req.params;
     const { page = 1, limit = 10 } = req.query;
-    
+
     const cacheKey = getCacheKey('products_by_category', { categoryId, page, limit });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -419,7 +417,7 @@ const getFeaturedProducts = async (req, res) => {
   try {
     const { limit = 8 } = req.query;
     const cacheKey = getCacheKey('featured_products', { limit });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -469,7 +467,7 @@ const searchProducts = async (req, res) => {
     }
 
     const cacheKey = getCacheKey('search_products', { q, page, limit });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -539,7 +537,7 @@ const getProductsByOfferType = async (req, res) => {
     }
 
     const cacheKey = getCacheKey('products_by_offer', { type, limit });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -581,7 +579,7 @@ const getAllOffers = async (req, res) => {
   try {
     const { limit = 20 } = req.query;
     const cacheKey = getCacheKey('all_offers', { limit });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -623,9 +621,9 @@ const getRelatedProducts = async (req, res) => {
   try {
     const { id } = req.params;
     const { limit = 4 } = req.query;
-    
+
     const cacheKey = getCacheKey('related_products', { id, limit });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -676,7 +674,7 @@ const getFlashSaleProducts = async (req, res) => {
   try {
     const { limit = 10 } = req.query;
     const cacheKey = getCacheKey('flash_sale', { limit });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -719,7 +717,7 @@ const getLatestProducts = async (req, res) => {
   try {
     const { limit = 10 } = req.query;
     const cacheKey = getCacheKey('latest_products', { limit });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -758,7 +756,7 @@ const getProductsByPriceRange = async (req, res) => {
   try {
     const { min = 0, max = Infinity, limit = 20 } = req.query;
     const cacheKey = getCacheKey('price_range', { min, max, limit });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -852,14 +850,14 @@ const updateFlashSaleSold = async (req, res) => {
 const getAllBrands = async (req, res) => {
   try {
     const cacheKey = 'all_brands';
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
 
     const brands = await Product.distinct("brand", { isActive: true });
-    
+
     // Use aggregation for better performance
     const brandsWithCount = await Product.aggregate([
       { $match: { isActive: true, brand: { $exists: true, $ne: "" } } },
@@ -917,7 +915,7 @@ const getProductsByBrand = async (req, res) => {
     } = req.query;
 
     const cacheKey = getCacheKey('products_by_brand', req.params, req.query);
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -986,7 +984,7 @@ const getBrandDetails = async (req, res) => {
   try {
     const { brand } = req.params;
     const cacheKey = getCacheKey('brand_details', { brand });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -1054,7 +1052,7 @@ const getPopularBrands = async (req, res) => {
   try {
     const { limit = 8 } = req.query;
     const cacheKey = getCacheKey('popular_brands', { limit });
-    
+
     let cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
@@ -1127,7 +1125,7 @@ const getProductCacheStats = async (req, res) => {
   try {
     const stats = productCache.getStats();
     const keys = productCache.keys();
-    
+
     res.status(200).json({
       success: true,
       data: {

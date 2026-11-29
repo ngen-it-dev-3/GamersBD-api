@@ -81,6 +81,13 @@ const corsOptions = {
       "https://gamersbd-frontend.vercel.app",
       "https://gamers-bd-admin.vercel.app",
       "https://gamersbd-server.onrender.com",
+      // Original
+      "http://gamersbd.ngengroup.org",
+      "https://gamersbd.ngengroup.org",
+      "http://gamersbd-server.ngengroup.org",
+      "https://gamersbd-server.ngengroup.org",
+      "http://gamersbd-admin.ngengroup.org",
+      "https://gamersbd-admin.ngengroup.org",
     ];
 
     // Allow requests with no origin (like mobile apps, curl, etc)
