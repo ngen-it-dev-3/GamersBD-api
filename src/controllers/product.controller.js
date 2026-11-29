@@ -937,16 +937,19 @@ const getProductsByBrand = async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const sort = { [sortBy]: sortOrder === "desc" ? -1 : 1 };
 
-    const [products, total, categories] = await Promise.all([
+    const [products, total, brands] = await Promise.all([
       Product.find(filter)
         .populate("category", "name slug")
+        .populate("brand", "name logo")
+        .select("-__v -specifications")
         .lean()
         .sort(sort)
+        .allowDiskUse(true)
         .skip(skip)
-        .limit(parseInt(limit))
+        .limit(parsedLimit)
         .maxTimeMS(5000),
       Product.countDocuments(filter),
-      Product.distinct("category", filter)
+      Product.distinct("brand", { isActive: true }),
     ]);
 
     const populatedCategories = await Category.find({
