@@ -1,35 +1,93 @@
 // controllers/product.controller.js
 const Product = require("../models/Product");
 const Category = require("../models/Category");
-const NodeCache = require('node-cache');
+const NodeCache = require("node-cache");
 
 // Initialize cache with 5 minutes TTL
 const productCache = new NodeCache({
-  stdTTL: 300, // 5 minutes
+  stdTTL: 300,
   checkperiod: 60,
-  useClones: false
+  useClones: false,
 });
 
-// Helper function to generate cache key
+const ALLOWED_SORT_FIELDS = new Set([
+  "createdAt",
+  "price",
+  "name",
+  "rating",
+  "views",
+  "soldCount",
+  "offerPriority",
+]);
+
+const VALID_OFFER_TYPES = new Set([
+  "hot-deal",
+  "best-deal",
+  "special-offer",
+  "flash-sale",
+  "featured",
+]);
+
 const getCacheKey = (prefix, params = {}) => {
-  return `${prefix}_${JSON.stringify(params)}`;
+  const sortedEntries = Object.entries(params || {})
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `${prefix}_${JSON.stringify(Object.fromEntries(sortedEntries))}`;
 };
 
-// Helper to clear all product caches
 const clearProductCaches = () => {
   productCache.flushAll();
-  console.log('🗑️ All product caches cleared');
+  console.log("🗑️ All product caches cleared");
 };
+
+const toPositiveInt = (value, fallback) => {
+  const parsed = Number.parseInt(String(value), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+};
+
+const toNonNegativeInt = (value, fallback) => {
+  const parsed = Number.parseInt(String(value), 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+};
+
+const getSortObject = (sortBy, sortOrder, defaultField = "createdAt", defaultOrder = "desc") => {
+  const field = ALLOWED_SORT_FIELDS.has(String(sortBy)) ? String(sortBy) : defaultField;
+  const direction = sortOrder === "asc" || sortOrder === "desc" ? sortOrder : defaultOrder;
+  return { [field]: direction === "asc" ? 1 : -1 };
+};
+
+const buildPriceFilter = (minPrice, maxPrice) => {
+  const minVal = minPrice !== undefined && minPrice !== "" ? Number(minPrice) : null;
+  const maxVal = maxPrice !== undefined && maxPrice !== "" ? Number(maxPrice) : null;
+
+  const hasValidMin = minVal !== null && Number.isFinite(minVal);
+  const hasValidMax = maxVal !== null && Number.isFinite(maxVal);
+
+  if (!hasValidMin && !hasValidMax) return null;
+
+  const priceQuery = {};
+  if (hasValidMin) priceQuery.$gte = minVal;
+  if (hasValidMax) priceQuery.$lte = maxVal;
+  return priceQuery;
+};
+
+const escapeRegex = (str = "") => String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // @desc    Create new product
 // @route   POST /api/products
 // @access  Private/Admin
 const createProduct = async (req, res) => {
   try {
-    const productData = req.body;
+    const productData = { ...req.body };
 
-    // Validate category exists
-    const category = await Category.findById(productData.category);
+    if (!productData.category) {
+      return res.status(400).json({
+        success: false,
+        message: "Category is required",
+      });
+    }
+
+    const category = await Category.findById(productData.category).lean();
     if (!category) {
       return res.status(400).json({
         success: false,
@@ -37,7 +95,6 @@ const createProduct = async (req, res) => {
       });
     }
 
-    // Validate brand is provided
     if (!productData.brand) {
       return res.status(400).json({
         success: false,
@@ -45,38 +102,43 @@ const createProduct = async (req, res) => {
       });
     }
 
-    // Validate base64 images (optimized validation)
-    const validateImage = (img) => img && !img.startsWith("data:image");
+    const isValidImageSource = (img) => {
+      if (typeof img !== "string") return false;
+      const trimmed = img.trim();
+      return (
+        trimmed.startsWith("data:image/") ||
+        trimmed.startsWith("http://") ||
+        trimmed.startsWith("https://") ||
+        trimmed.startsWith("/")
+      );
+    };
 
-    if (productData.mainImage && validateImage(productData.mainImage)) {
+    if (productData.mainImage && !isValidImageSource(productData.mainImage)) {
       return res.status(400).json({
         success: false,
-        message: "Main image must be a valid base64 image",
+        message: "Invalid main image format",
       });
     }
 
-    if (productData.images && Array.isArray(productData.images)) {
-      for (let img of productData.images) {
-        if (validateImage(img)) {
-          return res.status(400).json({
-            success: false,
-            message: "All images must be valid base64 images",
-          });
-        }
+    if (Array.isArray(productData.images)) {
+      const invalidImg = productData.images.some((img) => img && !isValidImageSource(img));
+      if (invalidImg) {
+        return res.status(400).json({
+          success: false,
+          message: "One or more gallery images have an invalid format",
+        });
       }
     }
 
     const product = await Product.create(productData);
 
-    // Update category product count
     await Category.findByIdAndUpdate(productData.category, {
       $inc: { productCount: 1 },
-    });
+    }).catch((err) => console.error("Category count increment error:", err));
 
-    // Clear caches
     clearProductCaches();
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Product created successfully",
       data: product,
@@ -91,18 +153,21 @@ const createProduct = async (req, res) => {
       });
     }
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to create product",
     });
   }
 };
 
+// @desc    Get all products (0 or omitted limit returns all matching products)
+// @route   GET /api/products
+// @access  Public
 const getProducts = async (req, res) => {
   try {
     const {
       page = 1,
-      limit, // ডিফল্ট limit দেওয়া হলো না
+      limit,
       sortBy = "createdAt",
       sortOrder = "desc",
       category,
@@ -118,13 +183,16 @@ const getProducts = async (req, res) => {
       offerType,
     } = req.query;
 
-    const parsedLimit = limit ? Math.max(0, parseInt(limit, 10) || 0) : 0; // 0 = সব প্রোডাক্ট
-    const parsedPage = parsedLimit > 0 ? Math.max(1, parseInt(page, 10) || 1) : 1;
+    const parsedLimit = limit !== undefined && limit !== "" ? toNonNegativeInt(limit, 0) : 0;
+    const parsedPage = parsedLimit > 0 ? toPositiveInt(page, 1) : 1;
+    const sort = getSortObject(sortBy, sortOrder, "createdAt", "desc");
 
     const cacheKey = getCacheKey("products", {
       ...req.query,
       page: parsedPage,
       limit: parsedLimit,
+      sortBy: Object.keys(sort)[0],
+      sortOrder: Object.values(sort)[0] === 1 ? "asc" : "desc",
     });
 
     const cachedData = productCache.get(cacheKey);
@@ -148,31 +216,27 @@ const getProducts = async (req, res) => {
     if (inStock === "true") filter.stock = { $gt: 0 };
     if (offerType) filter.offerType = offerType;
 
-    if (minPrice || maxPrice) {
-      filter.price = {};
-      if (minPrice) filter.price.$gte = Number(minPrice);
-      if (maxPrice) filter.price.$lte = Number(maxPrice);
+    const priceFilter = buildPriceFilter(minPrice, maxPrice);
+    if (priceFilter) {
+      filter.price = priceFilter;
     }
 
-    if (search) {
+    if (search && String(search).trim()) {
+      const safeSearch = escapeRegex(String(search).trim());
       filter.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
-        { brand: { $regex: search, $options: "i" } },
-        { sku: { $regex: search, $options: "i" } },
+        { name: { $regex: safeSearch, $options: "i" } },
+        { description: { $regex: safeSearch, $options: "i" } },
+        { sku: { $regex: safeSearch, $options: "i" } },
       ];
     }
-
-    const allowedSortFields = ["createdAt", "price", "name", "rating", "views", "soldCount"];
-    const safeSortBy = allowedSortFields.includes(sortBy) ? sortBy : "createdAt";
-    const sort = { [safeSortBy]: sortOrder === "asc" ? 1 : -1 };
 
     let query = Product.find(filter)
       .populate("category", "name slug")
       .populate("brand", "name logo")
-      .select("-__v")
+      .select("-__v -specifications")
       .lean()
       .sort(sort)
+      .allowDiskUse(true)
       .maxTimeMS(5000);
 
     if (parsedLimit > 0) {
@@ -191,7 +255,7 @@ const getProducts = async (req, res) => {
       count: products.length,
       total,
       page: parsedPage,
-      pages: parsedLimit > 0 ? Math.ceil(total / parsedLimit) : 1,
+      pages: parsedLimit > 0 ? Math.max(1, Math.ceil(total / parsedLimit)) : 1,
       filters: { brands },
       data: products,
     };
@@ -200,73 +264,73 @@ const getProducts = async (req, res) => {
     res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=60");
     res.set("X-Cache", "MISS");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get products error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch products",
     });
   }
 };
 
-// @desc    Get single product by ID (OPTIMIZED)
+// @desc    Get single product by ID
 // @route   GET /api/products/:id
 // @access  Public
 const getProductById = async (req, res) => {
   try {
     const { id } = req.params;
-    const cacheKey = getCacheKey('product', { id });
+    const cacheKey = getCacheKey("product", { id });
 
-    // Check cache
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
-      console.log('✅ Returning cached product');
-      res.set('X-Cache', 'HIT');
+      res.set("X-Cache", "HIT");
+      res.set("Cache-Control", "public, max-age=300");
       return res.status(200).json({
         success: true,
         data: cachedData,
-        cached: true
+        cached: true,
       });
     }
 
     const product = await Product.findById(id)
-      .populate('category', 'name slug')
-      .populate('brand', 'name logo')
+      .populate("category", "name slug")
+      .populate("brand", "name logo")
       .lean()
       .maxTimeMS(3000);
 
     if (!product) {
       return res.status(404).json({
         success: false,
-        message: 'Product not found'
+        message: "Product not found",
       });
     }
 
-    // Increment views asynchronously (don't wait)
-    Product.findByIdAndUpdate(id, { $inc: { views: 1 } }).catch(console.error);
+    Product.findByIdAndUpdate(id, { $inc: { views: 1 } }).catch((err) =>
+      console.error("View increment error:", err)
+    );
 
-    // Cache the product
     productCache.set(cacheKey, product);
-    res.set('Cache-Control', 'public, max-age=300');
+    res.set("Cache-Control", "public, max-age=300");
+    res.set("X-Cache", "MISS");
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      data: product
+      data: product,
     });
   } catch (error) {
-    console.error('Error fetching product:', error);
+    console.error("Error fetching product:", error);
 
-    if (error.name === 'CastError') {
+    if (error.name === "CastError") {
       return res.status(400).json({
         success: false,
-        message: 'Invalid product ID format'
+        message: "Invalid product ID format",
       });
     }
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message
+      message: error.message || "Failed to fetch product",
     });
   }
 };
@@ -276,50 +340,52 @@ const getProductById = async (req, res) => {
 // @access  Private/Admin
 const updateProduct = async (req, res) => {
   try {
-    const updates = req.body;
+    const updates = { ...req.body };
 
-    // Remove fields that shouldn't be updated directly
     delete updates._id;
     delete updates.views;
     delete updates.soldCount;
     delete updates.createdAt;
 
-    // If category is being updated, update product counts
-    if (updates.category) {
-      const oldProduct = await Product.findById(req.params.id);
-      if (oldProduct && oldProduct.category.toString() !== updates.category) {
-        await Promise.all([
-          Category.findByIdAndUpdate(oldProduct.category, { $inc: { productCount: -1 } }),
-          Category.findByIdAndUpdate(updates.category, { $inc: { productCount: 1 } })
-        ]);
-      }
-    }
-
-    const product = await Product.findByIdAndUpdate(req.params.id, updates, {
-      new: true,
-      runValidators: true,
-    }).populate("category", "name slug").lean();
-
-    if (!product) {
+    const existingProduct = await Product.findById(req.params.id).lean();
+    if (!existingProduct) {
       return res.status(404).json({
         success: false,
         message: "Product not found",
       });
     }
 
-    // Clear all caches
+    if (
+      updates.category &&
+      existingProduct.category &&
+      String(existingProduct.category) !== String(updates.category)
+    ) {
+      await Promise.all([
+        Category.findByIdAndUpdate(existingProduct.category, { $inc: { productCount: -1 } }),
+        Category.findByIdAndUpdate(updates.category, { $inc: { productCount: 1 } }),
+      ]).catch((err) => console.error("Category count sync error:", err));
+    }
+
+    const product = await Product.findByIdAndUpdate(req.params.id, updates, {
+      new: true,
+      runValidators: true,
+    })
+      .populate("category", "name slug")
+      .populate("brand", "name logo")
+      .lean();
+
     clearProductCaches();
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Product updated successfully",
       data: product,
     });
   } catch (error) {
     console.error("Update product error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to update product",
     });
   }
 };
@@ -338,30 +404,29 @@ const deleteProduct = async (req, res) => {
       });
     }
 
-    // Decrement category product count
-    await Category.findByIdAndUpdate(product.category, {
-      $inc: { productCount: -1 },
-    });
+    if (product.category) {
+      await Category.findByIdAndUpdate(product.category, {
+        $inc: { productCount: -1 },
+      }).catch((err) => console.error("Category count decrement error:", err));
+    }
 
     await product.deleteOne();
-
-    // Clear all caches
     clearProductCaches();
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Product deleted successfully",
     });
   } catch (error) {
     console.error("Delete product error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to delete product",
     });
   }
 };
 
-// @desc    Get products by category (OPTIMIZED)
+// @desc    Get products by category
 // @route   GET /api/products/category/:categoryId
 // @access  Public
 const getProductsByCategory = async (req, res) => {
@@ -369,56 +434,68 @@ const getProductsByCategory = async (req, res) => {
     const { categoryId } = req.params;
     const { page = 1, limit = 10 } = req.query;
 
-    const cacheKey = getCacheKey('products_by_category', { categoryId, page, limit });
+    const parsedPage = toPositiveInt(page, 1);
+    const parsedLimit = toPositiveInt(limit, 10);
+    const cacheKey = getCacheKey("products_by_category", {
+      categoryId,
+      page: parsedPage,
+      limit: parsedLimit,
+    });
 
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const filter = { category: categoryId, isActive: true };
+    const skip = (parsedPage - 1) * parsedLimit;
 
     const [products, total] = await Promise.all([
-      Product.find({ category: categoryId, isActive: true })
+      Product.find(filter)
         .populate("category", "name slug")
+        .populate("brand", "name logo")
+        .select("-__v -specifications")
         .lean()
+        .sort({ createdAt: -1 })
+        .allowDiskUse(true)
         .skip(skip)
-        .limit(parseInt(limit))
+        .limit(parsedLimit)
         .maxTimeMS(3000),
-      Product.countDocuments({ category: categoryId, isActive: true })
+      Product.countDocuments(filter),
     ]);
 
     const response = {
       success: true,
       count: products.length,
       total,
-      page: parseInt(page),
-      pages: Math.ceil(total / parseInt(limit)),
+      page: parsedPage,
+      pages: Math.max(1, Math.ceil(total / parsedLimit)),
       data: products,
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=120');
+    res.set("Cache-Control", "public, max-age=120");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get products by category error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch category products",
     });
   }
 };
 
-// @desc    Get featured products (OPTIMIZED)
+// @desc    Get featured products
 // @route   GET /api/products/featured
 // @access  Public
 const getFeaturedProducts = async (req, res) => {
   try {
     const { limit = 8 } = req.query;
-    const cacheKey = getCacheKey('featured_products', { limit });
+    const parsedLimit = toPositiveInt(limit, 8);
+    const cacheKey = getCacheKey("featured_products", { limit: parsedLimit });
 
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
@@ -428,9 +505,12 @@ const getFeaturedProducts = async (req, res) => {
       isActive: true,
     })
       .populate("category", "name slug")
+      .populate("brand", "name logo")
+      .select("-__v -specifications")
       .lean()
-      .limit(parseInt(limit))
       .sort({ createdAt: -1 })
+      .allowDiskUse(true)
+      .limit(parsedLimit)
       .maxTimeMS(3000);
 
     const response = {
@@ -440,86 +520,95 @@ const getFeaturedProducts = async (req, res) => {
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=300');
+    res.set("Cache-Control", "public, max-age=300");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get featured products error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch featured products",
     });
   }
 };
 
-// @desc    Search products (OPTIMIZED)
+// @desc    Search products
 // @route   GET /api/products/search
 // @access  Public
 const searchProducts = async (req, res) => {
   try {
     const { q, page = 1, limit = 10 } = req.query;
 
-    if (!q) {
+    if (!q || !String(q).trim()) {
       return res.status(400).json({
         success: false,
         message: "Search query is required",
       });
     }
 
-    const cacheKey = getCacheKey('search_products', { q, page, limit });
+    const parsedPage = toPositiveInt(page, 1);
+    const parsedLimit = toPositiveInt(limit, 10);
+    const safeQuery = escapeRegex(String(q).trim());
 
-    let cachedData = productCache.get(cacheKey);
+    const cacheKey = getCacheKey("search_products", {
+      q: safeQuery,
+      page: parsedPage,
+      limit: parsedLimit,
+    });
+
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-
-    // Optimized search using regex (add text index in MongoDB for better performance)
     const searchFilter = {
-      $or: [
-        { name: { $regex: q, $options: "i" } },
-        { description: { $regex: q, $options: "i" } },
-        { brand: { $regex: q, $options: "i" } },
-        { sku: { $regex: q, $options: "i" } },
-      ],
       isActive: true,
+      $or: [
+        { name: { $regex: safeQuery, $options: "i" } },
+        { description: { $regex: safeQuery, $options: "i" } },
+        { sku: { $regex: safeQuery, $options: "i" } },
+      ],
     };
+
+    const skip = (parsedPage - 1) * parsedLimit;
 
     const [products, total] = await Promise.all([
       Product.find(searchFilter)
         .populate("category", "name slug")
+        .populate("brand", "name logo")
+        .select("-__v -specifications")
         .lean()
         .sort({ createdAt: -1 })
+        .allowDiskUse(true)
         .skip(skip)
-        .limit(parseInt(limit))
+        .limit(parsedLimit)
         .maxTimeMS(5000),
-      Product.countDocuments(searchFilter)
+      Product.countDocuments(searchFilter),
     ]);
 
     const response = {
       success: true,
       count: products.length,
       total,
-      page: parseInt(page),
-      pages: Math.ceil(total / parseInt(limit)),
+      page: parsedPage,
+      pages: Math.max(1, Math.ceil(total / parsedLimit)),
       data: products,
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=60'); // Shorter cache for search
+    res.set("Cache-Control", "public, max-age=60");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Search products error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Search failed",
     });
   }
 };
 
-// @desc    Get products by offer type (OPTIMIZED)
+// @desc    Get products by offer type
 // @route   GET /api/products/offers/:type
 // @access  Public
 const getProductsByOfferType = async (req, res) => {
@@ -527,18 +616,17 @@ const getProductsByOfferType = async (req, res) => {
     const { type } = req.params;
     const { limit = 10 } = req.query;
 
-    const validTypes = ["hot-deal", "best-deal", "special-offer", "flash-sale", "featured"];
-
-    if (!validTypes.includes(type)) {
+    if (!VALID_OFFER_TYPES.has(type)) {
       return res.status(400).json({
         success: false,
         message: "Invalid offer type",
       });
     }
 
-    const cacheKey = getCacheKey('products_by_offer', { type, limit });
+    const parsedLimit = toPositiveInt(limit, 10);
+    const cacheKey = getCacheKey("products_by_offer", { type, limit: parsedLimit });
 
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
@@ -547,10 +635,13 @@ const getProductsByOfferType = async (req, res) => {
       offerType: type,
       isActive: true,
     })
-      .sort({ offerPriority: -1, createdAt: -1 })
-      .limit(parseInt(limit))
       .populate("category", "name slug")
+      .populate("brand", "name logo")
+      .select("-__v -specifications")
       .lean()
+      .sort({ offerPriority: -1, createdAt: -1 })
+      .allowDiskUse(true)
+      .limit(parsedLimit)
       .maxTimeMS(3000);
 
     const response = {
@@ -560,27 +651,28 @@ const getProductsByOfferType = async (req, res) => {
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=120');
+    res.set("Cache-Control", "public, max-age=120");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get products by offer type error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch offer products",
     });
   }
 };
 
-// @desc    Get all active offers (OPTIMIZED)
+// @desc    Get all active offers
 // @route   GET /api/products/offers
 // @access  Public
 const getAllOffers = async (req, res) => {
   try {
     const { limit = 20 } = req.query;
-    const cacheKey = getCacheKey('all_offers', { limit });
+    const parsedLimit = toPositiveInt(limit, 20);
+    const cacheKey = getCacheKey("all_offers", { limit: parsedLimit });
 
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
@@ -589,10 +681,13 @@ const getAllOffers = async (req, res) => {
       offerType: { $ne: "none" },
       isActive: true,
     })
-      .sort({ offerPriority: -1, createdAt: -1 })
-      .limit(parseInt(limit))
       .populate("category", "name slug")
+      .populate("brand", "name logo")
+      .select("-__v -specifications")
       .lean()
+      .sort({ offerPriority: -1, createdAt: -1 })
+      .allowDiskUse(true)
+      .limit(parsedLimit)
       .maxTimeMS(3000);
 
     const response = {
@@ -602,34 +697,35 @@ const getAllOffers = async (req, res) => {
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=120');
+    res.set("Cache-Control", "public, max-age=120");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get all offers error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch offers",
     });
   }
 };
 
-// @desc    Get related products (OPTIMIZED)
+// @desc    Get related products
 // @route   GET /api/products/:id/related
 // @access  Public
 const getRelatedProducts = async (req, res) => {
   try {
     const { id } = req.params;
     const { limit = 4 } = req.query;
+    const parsedLimit = toPositiveInt(limit, 4);
 
-    const cacheKey = getCacheKey('related_products', { id, limit });
+    const cacheKey = getCacheKey("related_products", { id, limit: parsedLimit });
 
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
 
-    const product = await Product.findById(id).lean();
+    const product = await Product.findById(id).select("category").lean();
     if (!product) {
       return res.status(404).json({
         success: false,
@@ -642,10 +738,13 @@ const getRelatedProducts = async (req, res) => {
       _id: { $ne: id },
       isActive: true,
     })
-      .limit(parseInt(limit))
       .populate("category", "name slug")
+      .populate("brand", "name logo")
+      .select("-__v -specifications")
       .lean()
       .sort({ createdAt: -1 })
+      .allowDiskUse(true)
+      .limit(parsedLimit)
       .maxTimeMS(3000);
 
     const response = {
@@ -655,27 +754,28 @@ const getRelatedProducts = async (req, res) => {
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=300');
+    res.set("Cache-Control", "public, max-age=300");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get related products error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch related products",
     });
   }
 };
 
-// @desc    Get flash sale products (OPTIMIZED)
+// @desc    Get flash sale products
 // @route   GET /api/products/flash-sale
 // @access  Public
 const getFlashSaleProducts = async (req, res) => {
   try {
     const { limit = 10 } = req.query;
-    const cacheKey = getCacheKey('flash_sale', { limit });
+    const parsedLimit = toPositiveInt(limit, 10);
+    const cacheKey = getCacheKey("flash_sale", { limit: parsedLimit });
 
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
@@ -685,10 +785,13 @@ const getFlashSaleProducts = async (req, res) => {
       isActive: true,
       flashSaleQuantity: { $gt: 0 },
     })
-      .sort({ offerPriority: -1, createdAt: -1 })
-      .limit(parseInt(limit))
       .populate("category", "name slug")
+      .populate("brand", "name logo")
+      .select("-__v -specifications")
       .lean()
+      .sort({ offerPriority: -1, createdAt: -1 })
+      .allowDiskUse(true)
+      .limit(parsedLimit)
       .maxTimeMS(3000);
 
     const response = {
@@ -698,36 +801,40 @@ const getFlashSaleProducts = async (req, res) => {
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=60'); // Shorter cache for flash sales
+    res.set("Cache-Control", "public, max-age=60");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get flash sale products error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch flash sale products",
     });
   }
 };
 
-// @desc    Get latest products (OPTIMIZED)
+// @desc    Get latest products
 // @route   GET /api/products/latest
 // @access  Public
 const getLatestProducts = async (req, res) => {
   try {
     const { limit = 10 } = req.query;
-    const cacheKey = getCacheKey('latest_products', { limit });
+    const parsedLimit = toPositiveInt(limit, 10);
+    const cacheKey = getCacheKey("latest_products", { limit: parsedLimit });
 
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
 
     const products = await Product.find({ isActive: true })
-      .sort({ createdAt: -1 })
-      .limit(parseInt(limit))
       .populate("category", "name slug")
+      .populate("brand", "name logo")
+      .select("-__v -specifications")
       .lean()
+      .sort({ createdAt: -1 })
+      .allowDiskUse(true)
+      .limit(parsedLimit)
       .maxTimeMS(3000);
 
     const response = {
@@ -737,39 +844,49 @@ const getLatestProducts = async (req, res) => {
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=120');
+    res.set("Cache-Control", "public, max-age=120");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get latest products error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch latest products",
     });
   }
 };
 
-// @desc    Get products by price range (OPTIMIZED)
+// @desc    Get products by price range
 // @route   GET /api/products/price-range
 // @access  Public
 const getProductsByPriceRange = async (req, res) => {
   try {
-    const { min = 0, max = Infinity, limit = 20 } = req.query;
-    const cacheKey = getCacheKey('price_range', { min, max, limit });
+    const { min = 0, max, limit = 20 } = req.query;
+    const parsedLimit = toPositiveInt(limit, 20);
+    const priceFilter = buildPriceFilter(min, max) || { $gte: 0 };
 
-    let cachedData = productCache.get(cacheKey);
+    const cacheKey = getCacheKey("price_range", {
+      min,
+      max,
+      limit: parsedLimit,
+    });
+
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
 
     const products = await Product.find({
-      price: { $gte: Number(min), $lte: Number(max) },
       isActive: true,
+      price: priceFilter,
     })
-      .sort({ price: 1 })
-      .limit(parseInt(limit))
       .populate("category", "name slug")
+      .populate("brand", "name logo")
+      .select("-__v -specifications")
       .lean()
+      .sort({ price: 1 })
+      .allowDiskUse(true)
+      .limit(parsedLimit)
       .maxTimeMS(3000);
 
     const response = {
@@ -779,14 +896,14 @@ const getProductsByPriceRange = async (req, res) => {
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=120');
+    res.set("Cache-Control", "public, max-age=120");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get products by price range error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch products by price range",
     });
   }
 };
@@ -796,8 +913,7 @@ const getProductsByPriceRange = async (req, res) => {
 // @access  Private/Admin
 const updateFlashSaleSold = async (req, res) => {
   try {
-    const { quantity = 1 } = req.body;
-
+    const qty = toPositiveInt(req.body?.quantity, 1);
     const product = await Product.findById(req.params.id);
 
     if (!product) {
@@ -814,59 +930,60 @@ const updateFlashSaleSold = async (req, res) => {
       });
     }
 
-    if (product.flashSaleSold + quantity > product.flashSaleQuantity) {
+    const currentSold = Number(product.flashSaleSold || 0);
+    const totalFlashQty = Number(product.flashSaleQuantity || 0);
+
+    if (currentSold + qty > totalFlashQty) {
       return res.status(400).json({
         success: false,
         message: "Not enough flash sale quantity available",
       });
     }
 
-    product.flashSaleSold += quantity;
-    product.stock -= quantity;
+    product.flashSaleSold = currentSold + qty;
+    product.stock = Math.max(0, Number(product.stock || 0) - qty);
     await product.save();
 
-    // Clear caches
     clearProductCaches();
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Flash sale updated successfully",
       data: product,
     });
   } catch (error) {
     console.error("Update flash sale error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to update flash sale",
     });
   }
 };
 
-// ============= BRAND-SPECIFIC FUNCTIONS (OPTIMIZED) =============
+// ============= BRAND-SPECIFIC FUNCTIONS =============
 
-// @desc    Get all unique brands (OPTIMIZED)
+// @desc    Get all unique brands
 // @route   GET /api/products/brands
 // @access  Public
 const getAllBrands = async (req, res) => {
   try {
-    const cacheKey = 'all_brands';
+    const cacheKey = "all_brands";
 
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
 
-    const brands = await Product.distinct("brand", { isActive: true });
-
-    // Use aggregation for better performance
     const brandsWithCount = await Product.aggregate([
-      { $match: { isActive: true, brand: { $exists: true, $ne: "" } } },
+      { $match: { isActive: true, brand: { $exists: true, $nin: [null, ""] } } },
       {
         $group: {
           _id: "$brand",
           count: { $sum: 1 },
-          image: { $first: { $ifNull: ["$mainImage", { $arrayElemAt: ["$images", 0] }] } }
-        }
+          image: {
+            $first: { $ifNull: ["$mainImage", { $arrayElemAt: ["$images", 0] }] },
+          },
+        },
       },
       { $sort: { count: -1 } },
       {
@@ -874,31 +991,31 @@ const getAllBrands = async (req, res) => {
           name: "$_id",
           _id: 0,
           count: 1,
-          image: 1
-        }
-      }
-    ]);
+          image: 1,
+        },
+      },
+    ]).allowDiskUse(true);
 
     const response = {
       success: true,
-      count: brands.length,
+      count: brandsWithCount.length,
       data: brandsWithCount,
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=600'); // Longer cache for brands
+    res.set("Cache-Control", "public, max-age=600");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get all brands error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch brands",
     });
   }
 };
 
-// @desc    Get products by brand (OPTIMIZED)
+// @desc    Get products by brand
 // @route   GET /api/products/brand/:brand
 // @access  Public
 const getProductsByBrand = async (req, res) => {
@@ -914,30 +1031,37 @@ const getProductsByBrand = async (req, res) => {
       category,
     } = req.query;
 
-    const cacheKey = getCacheKey('products_by_brand', req.params, req.query);
+    const parsedPage = toPositiveInt(page, 1);
+    const parsedLimit = toPositiveInt(limit, 10);
+    const sort = getSortObject(sortBy, sortOrder, "createdAt", "desc");
 
-    let cachedData = productCache.get(cacheKey);
+    const cacheKey = getCacheKey("products_by_brand", {
+      brand,
+      ...req.query,
+      page: parsedPage,
+      limit: parsedLimit,
+    });
+
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
 
-    // Build filter
     const filter = {
-      brand: { $regex: new RegExp(`^${brand}$`, "i") },
+      brand: { $regex: new RegExp(`^${escapeRegex(brand)}$`, "i") },
       isActive: true,
     };
 
     if (category) filter.category = category;
-    if (minPrice || maxPrice) {
-      filter.price = {};
-      if (minPrice) filter.price.$gte = Number(minPrice);
-      if (maxPrice) filter.price.$lte = Number(maxPrice);
+
+    const priceFilter = buildPriceFilter(minPrice, maxPrice);
+    if (priceFilter) {
+      filter.price = priceFilter;
     }
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    const sort = { [sortBy]: sortOrder === "desc" ? -1 : 1 };
+    const skip = (parsedPage - 1) * parsedLimit;
 
-    const [products, total, brands] = await Promise.all([
+    const [products, total, categoryIds] = await Promise.all([
       Product.find(filter)
         .populate("category", "name slug")
         .populate("brand", "name logo")
@@ -949,59 +1073,63 @@ const getProductsByBrand = async (req, res) => {
         .limit(parsedLimit)
         .maxTimeMS(5000),
       Product.countDocuments(filter),
-      Product.distinct("brand", { isActive: true }),
+      Product.distinct("category", filter),
     ]);
 
-    const populatedCategories = await Category.find({
-      _id: { $in: categories },
-    }).select("name slug").lean();
+    const populatedCategories = categoryIds.length
+      ? await Category.find({ _id: { $in: categoryIds } })
+        .select("name slug")
+        .lean()
+      : [];
 
     const response = {
       success: true,
       count: products.length,
       total,
-      page: parseInt(page),
-      pages: Math.ceil(total / parseInt(limit)),
-      brand: brand,
+      page: parsedPage,
+      pages: Math.max(1, Math.ceil(total / parsedLimit)),
+      brand,
       filters: { categories: populatedCategories },
       data: products,
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=120');
+    res.set("Cache-Control", "public, max-age=120");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get products by brand error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch products by brand",
     });
   }
 };
 
-// @desc    Get brand details (OPTIMIZED)
+// @desc    Get brand details
 // @route   GET /api/products/brand/:brand/details
 // @access  Public
 const getBrandDetails = async (req, res) => {
   try {
     const { brand } = req.params;
-    const cacheKey = getCacheKey('brand_details', { brand });
+    const cacheKey = getCacheKey("brand_details", { brand });
 
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
 
     const matchStage = {
-      brand: { $regex: new RegExp(`^${brand}$`, "i") },
-      isActive: true
+      brand: { $regex: new RegExp(`^${escapeRegex(brand)}$`, "i") },
+      isActive: true,
     };
 
     const [products, stats] = await Promise.all([
       Product.find(matchStage)
         .populate("category", "name slug")
+        .select("-specifications")
         .sort({ createdAt: -1 })
+        .allowDiskUse(true)
         .limit(1)
         .lean(),
       Product.aggregate([
@@ -1011,10 +1139,10 @@ const getBrandDetails = async (req, res) => {
             _id: null,
             totalProducts: { $sum: 1 },
             avgPrice: { $avg: "$price" },
-            categories: { $addToSet: "$category" }
-          }
-        }
-      ])
+            categories: { $addToSet: "$category" },
+          },
+        },
+      ]).allowDiskUse(true),
     ]);
 
     if (products.length === 0) {
@@ -1030,59 +1158,62 @@ const getBrandDetails = async (req, res) => {
         name: brand,
         totalProducts: stats[0]?.totalProducts || 0,
         averagePrice: stats[0]?.avgPrice || 0,
-        totalCategories: stats[0]?.categories?.length || 0,
+        totalCategories: stats[0]?.categories?.filter(Boolean)?.length || 0,
         sampleProduct: products[0],
       },
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=300');
+    res.set("Cache-Control", "public, max-age=300");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get brand details error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch brand details",
     });
   }
 };
 
-// @desc    Get popular brands (OPTIMIZED)
+// @desc    Get popular brands
 // @route   GET /api/products/brands/popular
 // @access  Public
 const getPopularBrands = async (req, res) => {
   try {
     const { limit = 8 } = req.query;
-    const cacheKey = getCacheKey('popular_brands', { limit });
+    const parsedLimit = toPositiveInt(limit, 8);
+    const cacheKey = getCacheKey("popular_brands", { limit: parsedLimit });
 
-    let cachedData = productCache.get(cacheKey);
+    const cachedData = productCache.get(cacheKey);
     if (cachedData) {
       return res.status(200).json({ ...cachedData, cached: true });
     }
 
     const brands = await Product.aggregate([
-      { $match: { isActive: true, brand: { $exists: true, $ne: "" } } },
+      { $match: { isActive: true, brand: { $exists: true, $nin: [null, ""] } } },
       {
         $group: {
           _id: "$brand",
           count: { $sum: 1 },
           averagePrice: { $avg: "$price" },
-          image: { $first: { $ifNull: ["$mainImage", { $arrayElemAt: ["$images", 0] }] } }
-        }
+          image: {
+            $first: { $ifNull: ["$mainImage", { $arrayElemAt: ["$images", 0] }] },
+          },
+        },
       },
       { $sort: { count: -1 } },
-      { $limit: parseInt(limit) },
+      { $limit: parsedLimit },
       {
         $project: {
           name: "$_id",
           _id: 0,
           count: 1,
           averagePrice: 1,
-          image: 1
-        }
-      }
-    ]);
+          image: 1,
+        },
+      },
+    ]).allowDiskUse(true);
 
     const response = {
       success: true,
@@ -1091,14 +1222,14 @@ const getPopularBrands = async (req, res) => {
     };
 
     productCache.set(cacheKey, response);
-    res.set('Cache-Control', 'public, max-age=600');
+    res.set("Cache-Control", "public, max-age=600");
 
-    res.status(200).json(response);
+    return res.status(200).json(response);
   } catch (error) {
     console.error("Get popular brands error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch popular brands",
     });
   }
 };
@@ -1109,14 +1240,14 @@ const getPopularBrands = async (req, res) => {
 const clearProductCache = async (req, res) => {
   try {
     clearProductCaches();
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      message: 'Product cache cleared successfully'
+      message: "Product cache cleared successfully",
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message
+      message: error.message || "Failed to clear cache",
     });
   }
 };
@@ -1129,21 +1260,21 @@ const getProductCacheStats = async (req, res) => {
     const stats = productCache.getStats();
     const keys = productCache.keys();
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: {
         hits: stats.hits,
         misses: stats.misses,
         keys: keys.length,
-        keysList: keys.slice(0, 20), // Show first 20 keys
+        keysList: keys.slice(0, 20),
         ksize: stats.ksize,
-        vsize: stats.vsize
-      }
+        vsize: stats.vsize,
+      },
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: error.message
+      message: error.message || "Failed to fetch cache stats",
     });
   }
 };
