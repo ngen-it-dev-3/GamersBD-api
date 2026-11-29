@@ -61,6 +61,7 @@ app.use(
   })
 );
 
+
 const ALLOWED_ORIGINS = new Set([
   "http://localhost:3000",
   "http://localhost:3001",
@@ -79,15 +80,10 @@ const ALLOWED_ORIGINS = new Set([
 
 const corsOptions = {
   origin: (origin, callback) => {
-    // Allow non-browser requests (mobile apps, curl, server-to-server)
-    if (!origin) {
-      return callback(null, true);
-    }
-
+    if (!origin) return callback(null, true);
     if (ALLOWED_ORIGINS.has(origin) || process.env.NODE_ENV === "development") {
       return callback(null, true);
     }
-
     return callback(new Error(`Not allowed by CORS: ${origin}`));
   },
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -103,6 +99,7 @@ const corsOptions = {
   preflightContinue: false,
 };
 
+// সবার আগে CORS বসান
 app.use(cors(corsOptions));
 
 // Request parsing & compression
