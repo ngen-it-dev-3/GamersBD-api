@@ -160,9 +160,8 @@ const createProduct = async (req, res) => {
   }
 };
 
-// @desc    Get all products (0 or omitted limit returns all matching products)
-// @route   GET /api/products
-// @access  Public
+const mongoose = require("mongoose");
+
 const getProducts = async (req, res) => {
   try {
     const {
@@ -183,7 +182,8 @@ const getProducts = async (req, res) => {
       offerType,
     } = req.query;
 
-    const parsedLimit = limit !== undefined && limit !== "" ? toNonNegativeInt(limit, 0) : 0;
+    const parsedLimit =
+      limit !== undefined && limit !== "" ? toNonNegativeInt(limit, 0) : 0;
     const parsedPage = parsedLimit > 0 ? toPositiveInt(page, 1) : 1;
     const sort = getSortObject(sortBy, sortOrder, "createdAt", "desc");
 
@@ -207,11 +207,19 @@ const getProducts = async (req, res) => {
 
     const filter = { isActive: true };
 
-    if (category) filter.category = category;
+    if (category) {
+      filter.category = mongoose.Types.ObjectId.isValid(category)
+        ? new mongoose.Types.ObjectId(category)
+        : category;
+    }
     if (type) filter.type = type;
     if (platform) filter.platform = platform;
     if (genre) filter.genre = genre;
-    if (brand) filter.brand = brand;
+    if (brand) {
+      filter.brand = mongoose.Types.ObjectId.isValid(brand)
+        ? new mongoose.Types.ObjectId(brand)
+        : brand;
+    }
     if (isFeatured === "true") filter.isFeatured = true;
     if (inStock === "true") filter.stock = { $gt: 0 };
     if (offerType) filter.offerType = offerType;
@@ -225,27 +233,94 @@ const getProducts = async (req, res) => {
       const safeSearch = escapeRegex(String(search).trim());
       filter.$or = [
         { name: { $regex: safeSearch, $options: "i" } },
-        { description: { $regex: safeSearch, $options: "i" } },
         { sku: { $regex: safeSearch, $options: "i" } },
       ];
     }
 
-    let query = Product.find(filter)
-      .populate("category", "name slug")
-      .populate("brand", "name logo")
-      .select("-__v -specifications")
-      .lean()
-      .sort(sort)
-      .allowDiskUse(true)
-      .maxTimeMS(5000);
+    const pipeline = [
+      { $match: filter },
+      { $sort: sort },
+    ];
 
     if (parsedLimit > 0) {
-      const skip = (parsedPage - 1) * parsedLimit;
-      query = query.skip(skip).limit(parsedLimit);
+      pipeline.push({ $skip: (parsedPage - 1) * parsedLimit });
+      pipeline.push({ $limit: parsedLimit });
     }
 
+    pipeline.push(
+      {
+        $project: {
+          __v: 0,
+          description: 0,
+          specifications: 0,
+        },
+      },
+      {
+        $lookup: {
+          from: "categories",
+          localField: "category",
+          foreignField: "_id",
+          as: "categoryDoc",
+        },
+      },
+      {
+        $unwind: {
+          path: "$categoryDoc",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      {
+        $lookup: {
+          from: "brands",
+          localField: "brand",
+          foreignField: "_id",
+          as: "brandDoc",
+        },
+      },
+      {
+        $unwind: {
+          path: "$brandDoc",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      {
+        $addFields: {
+          category: {
+            $cond: [
+              { $ifNull: ["$categoryDoc._id", false] },
+              {
+                _id: "$categoryDoc._id",
+                name: "$categoryDoc.name",
+                slug: "$categoryDoc.slug",
+              },
+              "$category",
+            ],
+          },
+          brand: {
+            $cond: [
+              { $ifNull: ["$brandDoc._id", false] },
+              {
+                _id: "$brandDoc._id",
+                name: "$brandDoc.name",
+                logo: "$brandDoc.logo",
+              },
+              "$brand",
+            ],
+          },
+        },
+      },
+      {
+        $project: {
+          categoryDoc: 0,
+          brandDoc: 0,
+        },
+      }
+    );
+
     const [products, total, brands] = await Promise.all([
-      query,
+      Product.aggregate(pipeline, { allowDiskUse: true }).option({
+        maxTimeMS: 5000,
+      }),
       Product.countDocuments(filter),
       Product.distinct("brand", { isActive: true }),
     ]);
