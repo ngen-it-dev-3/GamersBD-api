@@ -70,49 +70,55 @@ app.use(
   })
 );
 
-// CORS configuration
+const cors = require("cors");
+
+const ALLOWED_ORIGINS = new Set([
+  "http://localhost:3000",
+  "http://localhost:3001",
+  "http://localhost:5173",
+  "http://localhost:5000",
+  "https://gamersbd-frontend.vercel.app",
+  "https://gamers-bd-admin.vercel.app",
+  "https://gamersbd-server.onrender.com",
+  "http://gamersbd.ngengroup.org",
+  "https://gamersbd.ngengroup.org",
+  "http://gamersbd-server.ngengroup.org",
+  "https://gamersbd-server.ngengroup.org",
+  "http://gamersbd-admin.ngengroup.org",
+  "https://gamersbd-admin.ngengroup.org",
+]);
+
 const corsOptions = {
-  origin: function (origin, callback) {
-    const allowedOrigins = [
-      "http://localhost:3000",
-      "http://localhost:3001",
-      "http://localhost:5173",
-      "http://localhost:5000",
-      "https://gamersbd-frontend.vercel.app",
-      "https://gamers-bd-admin.vercel.app",
-      "https://gamersbd-server.onrender.com",
-      // Original
-      "http://gamersbd.ngengroup.org",
-      "https://gamersbd.ngengroup.org",
-      "http://gamersbd-server.ngengroup.org",
-      "https://gamersbd-server.ngengroup.org",
-      "http://gamersbd-admin.ngengroup.org",
-      "https://gamersbd-admin.ngengroup.org",
-    ];
-
-    // Allow requests with no origin (like mobile apps, curl, etc)
-    if (!origin) return callback(null, true);
-
-    if (
-      allowedOrigins.indexOf(origin) !== -1 ||
-      process.env.NODE_ENV === "development"
-    ) {
-      callback(null, true);
-    } else {
-      callback(new Error("Not allowed by CORS"));
+  origin: (origin, callback) => {
+    // Allow non-browser requests (mobile apps, curl, server-to-server)
+    if (!origin) {
+      return callback(null, true);
     }
+
+    if (ALLOWED_ORIGINS.has(origin) || process.env.NODE_ENV === "development") {
+      return callback(null, true);
+    }
+
+    return callback(new Error(`Not allowed by CORS: ${origin}`));
   },
-  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: [
     "Content-Type",
     "Authorization",
     "Accept",
     "X-Requested-With",
   ],
+  exposedHeaders: ["X-Cache"],
   credentials: true,
   optionsSuccessStatus: 200,
   preflightContinue: false,
 };
+
+// Express app-এ ব্যবহারের নিয়ম:
+// app.use(cors(corsOptions));
+// app.options("*", cors(corsOptions));
+
+module.exports = { corsOptions };
 
 app.use(cors(corsOptions));
 
