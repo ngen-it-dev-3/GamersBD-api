@@ -6,43 +6,16 @@ const path = require('path');
 
 class EmailService {
   constructor() {
-    // Log environment variables for debugging (remove in production)
-    console.log('📧 Email Service Initializing...');
-    console.log('=================================');
-    console.log('EMAIL_USER:', process.env.EMAIL_USER ? '✅ Set' : '❌ MISSING');
-    console.log('EMAIL_PASS:', process.env.EMAIL_PASS ? '✅ Set (length: ' + (process.env.EMAIL_PASS ? process.env.EMAIL_PASS.replace(/\s/g, '').length : 0) + ')' : '❌ MISSING');
-    console.log('EMAIL_HOST:', process.env.EMAIL_HOST || 'smtp.gmail.com (default)');
-    console.log('EMAIL_PORT:', process.env.EMAIL_PORT || '587 (default)');
-    console.log('EMAIL_FROM:', process.env.EMAIL_FROM || 'Not set');
-    console.log('=================================');
-
-    // Validate credentials before creating transporter
-    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
-      console.error('❌ CRITICAL: Email credentials are missing in .env file!');
-      console.error('   Make sure EMAIL_USER and EMAIL_PASS are set correctly');
-    }
-
-    // Remove spaces from app password if present
     const emailPass = process.env.EMAIL_PASS ? process.env.EMAIL_PASS.replace(/\s/g, '') : '';
 
-    // Create transporter with explicit auth
     this.transporter = nodemailer.createTransport({
       host: process.env.EMAIL_HOST || 'smtp.gmail.com',
       port: parseInt(process.env.EMAIL_PORT) || 587,
       secure: process.env.EMAIL_SECURE === 'true' || false, // true for 465, false for other ports
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: emailPass // Use password without spaces
-      },
-      tls: {
-        rejectUnauthorized: false // Only for development
-      },
-      debug: true, // Enable debug logs
-      logger: true // Log to console
+      ...(process.env.EMAIL_USER && emailPass
+        ? { auth: { user: process.env.EMAIL_USER, pass: emailPass } }
+        : {}),
     });
-
-    // Verify connection configuration
-    this.verifyConnection();
 
     // Template cache
     this.templates = {};
@@ -290,17 +263,25 @@ class EmailService {
         attachments
       };
 
-      console.log(`📧 Sending email to: ${to}`);
-      console.log(`   Subject: ${subject}`);
       const info = await this.transporter.sendMail(mailOptions);
-      console.log('✅ Email sent successfully!');
-      console.log('   Message ID:', info.messageId);
       return { success: true, messageId: info.messageId };
     } catch (error) {
-      console.error('❌ Email send error:', error);
-      console.error('   Error details:', error.message);
       return { success: false, error: error.message };
     }
+  }
+
+  async sendPasswordResetEmail(user, resetToken) {
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const resetUrl = new URL('/auth', frontendUrl);
+    resetUrl.searchParams.set('token', resetToken);
+
+    return this.sendEmail(
+      user.email,
+      'Reset your GamersBD password',
+      `<p>We received a request to reset your password.</p>
+       <p><a href="${resetUrl.toString()}">Reset your password</a></p>
+       <p>This link expires in 10 minutes. If you did not request a reset, ignore this email.</p>`
+    );
   }
 
   /**

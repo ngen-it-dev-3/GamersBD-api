@@ -4,6 +4,7 @@ const HomeSettings = require('../models/HomeSettings');
 
 exports.getHomeSettings = async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     let settings = await HomeSettings.findOne();
     
     if (!settings) {

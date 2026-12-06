@@ -1,23 +1,9 @@
 const dotenv = require("dotenv");
-const path = require("path");
+const fs = require("fs");
+const uploadDirectory = require("../config/uploadDirectory");
 
 // Load env vars from .env file
 dotenv.config();
-
-// Debug - remove this after confirming it works
-console.log("🔍 Environment check:");
-console.log("✅ JWT_SECRET exists:", !!process.env.JWT_SECRET);
-console.log("✅ MONGO_URI exists:", !!process.env.MONGO_URI);
-console.log("✅ PORT:", process.env.PORT);
-
-// Debug: Check if JWT_SECRET is loaded
-console.log(
-  "🔑 JWT_SECRET status:",
-  process.env.JWT_SECRET ? "✅ Present" : "❌ MISSING"
-);
-console.log("🌍 NODE_ENV:", process.env.NODE_ENV || "development");
-console.log("🚪 PORT:", process.env.PORT || "5000 (default)");
-console.log("=================================");
 
 const express = require("express");
 const cors = require("cors");
@@ -46,9 +32,11 @@ const indexRoutes = require("./routes/index");
 const reviewRoutes = require("./routes/review.routes");
 const homeSettingsRoutes = require("./routes/homeSettings.routes");
 const searchRoutes = require("./routes/search.routes");
+const uploadRoutes = require("./routes/upload.routes");
 
 // Initialize Express application
 const app = express();
+fs.mkdirSync(uploadDirectory, { recursive: true });
 
 // Trust proxy (important for Render / reverse proxies)
 app.set("trust proxy", 1);
@@ -63,11 +51,8 @@ app.set("trust proxy", 1);
 const allowedOrigins = [
   "http://localhost:3000",
   "http://localhost:3001",
-  "http://localhost:5173",
-  "http://localhost:5000",
   "https://gamersbd-frontend.vercel.app",
   "https://gamers-bd-admin.vercel.app",
-  "https://gamersbd-server.onrender.com",
   // Original
   "http://gamersbd.ngengroup.org",
   "https://gamersbd.ngengroup.org",
@@ -82,10 +67,7 @@ const corsOptions = {
     // Allow requests with no origin (like mobile apps, curl, Postman, SSR)
     if (!origin) return callback(null, true);
 
-    if (
-      allowedOrigins.includes(origin) ||
-      process.env.NODE_ENV === "development"
-    ) {
+    if (allowedOrigins.includes(origin)) {
       return callback(null, true);
     }
 
@@ -127,6 +109,19 @@ app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 // Compression
 app.use(compression());
+
+app.use(
+  "/upload",
+  express.static(uploadDirectory, {
+    fallthrough: false,
+    immutable: true,
+    maxAge: "1y",
+    setHeaders(res) {
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+    },
+  }),
+);
 
 // Logging
 if (process.env.NODE_ENV === "development") {
@@ -199,6 +194,7 @@ app.get("/api/health/home-settings", async (req, res) => {
 
 // Auth routes
 app.use("/api/auth", authRoutes);
+app.use("/api/uploads", uploadLimiter, uploadRoutes);
 
 // Product routes
 app.use("/api/products", productRoutes);
@@ -498,6 +494,16 @@ app.use((req, res) => {
  */
 app.use((err, req, res, next) => {
   console.error("Error:", err.stack);
+
+  if (err.name === "MulterError") {
+    const status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    return res.status(status).json({
+      success: false,
+      message: err.code === "LIMIT_FILE_SIZE"
+        ? "Image size must not exceed 5MB"
+        : "Invalid image upload",
+    });
+  }
 
   // Handle specific error types
   if (err.name === "ValidationError") {

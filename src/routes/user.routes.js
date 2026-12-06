@@ -20,6 +20,18 @@ router.put('/profile', updateProfile);
 router.get('/', authorize('admin'), getUsers);
 router.get('/:id', authorize('admin'), getUserById);
 router.put('/:id', authorize('admin'), updateUser);  // This should be here
-router.delete('/:id', authorize('admin'), deleteUser);
+router.delete('/:id', (req, res, next) => {
+  if (
+    req.user.role === 'admin' ||
+    req.user._id.toString() === req.params.id
+  ) {
+    return next();
+  }
+
+  return res.status(403).json({
+    success: false,
+    message: 'You are not authorized to delete this account',
+  });
+}, deleteUser);
 
 module.exports = router;

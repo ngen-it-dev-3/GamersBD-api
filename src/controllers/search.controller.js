@@ -11,7 +11,6 @@ exports.globalSearch = async (req, res) => {
   try {
     const { q, type = 'all', limit = 50, page = 1 } = req.query;
     
-    console.log('Search query received:', q);
     
     if (!q || q.trim().length === 0) {
       return res.status(400).json({
@@ -63,7 +62,6 @@ exports.globalSearch = async (req, res) => {
           total: totalProducts
         };
         
-        console.log(`Found ${totalProducts} products for "${searchTerm}"`);
       } catch (err) {
         console.error('Product search error:', err);
         results.products = { items: [], total: 0 };
@@ -91,7 +89,6 @@ exports.globalSearch = async (req, res) => {
           total: categories.length
         };
         
-        console.log(`Found ${categories.length} categories for "${searchTerm}"`);
       } catch (err) {
         console.error('Category search error:', err);
         results.categories = { items: [], total: 0 };
@@ -118,7 +115,6 @@ exports.globalSearch = async (req, res) => {
           total: brands.length
         };
         
-        console.log(`Found ${brands.length} brands for "${searchTerm}"`);
       } catch (err) {
         console.error('Brand search error:', err);
         results.brands = { items: [], total: 0 };
@@ -148,7 +144,6 @@ exports.globalSearch = async (req, res) => {
           total: blogs.length
         };
         
-        console.log(`Found ${blogs.length} blogs for "${searchTerm}"`);
       } catch (err) {
         console.error('Blog search error:', err);
         results.blogs = { items: [], total: 0 };

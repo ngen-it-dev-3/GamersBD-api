@@ -39,6 +39,19 @@ const updateSettings = async (req, res) => {
     }
     
     let settings = await SiteSetting.findOne();
+    for (const field of ["siteLogo", "siteFavicon", "siteBanner"]) {
+      const value = updates[field];
+      if (
+        typeof value === "string" &&
+        value.startsWith("data:image/") &&
+        value !== settings?.[field]
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Upload image files using multipart/form-data",
+        });
+      }
+    }
     
     if (!settings) {
       // Create new if doesn't exist
@@ -69,7 +82,7 @@ const updateSettings = async (req, res) => {
 // @access  Private/Admin
 const uploadLogo = async (req, res) => {
   try {
-    const { logo } = req.body;
+    const logo = req.file?.publicUrl;
     
     if (!logo) {
       return res.status(400).json({
@@ -107,7 +120,7 @@ const uploadLogo = async (req, res) => {
 // @access  Private/Admin
 const uploadFavicon = async (req, res) => {
   try {
-    const { favicon } = req.body;
+    const favicon = req.file?.publicUrl;
     
     if (!favicon) {
       return res.status(400).json({

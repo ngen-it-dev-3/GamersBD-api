@@ -3,6 +3,10 @@ const Review = require('../models/Review');
 const Product = require('../models/Product');
 const Order = require('../models/Order');
 
+const isImageReference = (value) =>
+  typeof value === 'string' &&
+  (/^https?:\/\//.test(value) || value.startsWith('/upload/') || value.startsWith('/uploads/'));
+
 // Helper function to validate ObjectId
 const isValidObjectId = (id) => {
   return mongoose.Types.ObjectId.isValid(id);
@@ -154,6 +158,16 @@ const createReview = async (req, res) => {
       });
     }
 
+    if (
+      images !== undefined &&
+      (!Array.isArray(images) || !images.every(isImageReference))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Review images must be uploaded image URLs',
+      });
+    }
+
     // Check if user has purchased the product
     const hasPurchased = await Order.findOne({
       user: userId,
@@ -228,6 +242,23 @@ const updateReview = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Review not found',
+      });
+    }
+
+    if (
+      images !== undefined &&
+      (!Array.isArray(images) ||
+        !images.every(
+          (image) =>
+            isImageReference(image) ||
+            (typeof image === 'string' &&
+              image.startsWith('data:image/') &&
+              review.images.includes(image)),
+        ))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Review images must be uploaded image URLs',
       });
     }
 
