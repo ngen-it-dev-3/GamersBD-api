@@ -45,62 +45,51 @@ const siteSettingRoutes = require("./routes/siteSetting.routes");
 const indexRoutes = require("./routes/index");
 const reviewRoutes = require("./routes/review.routes");
 const homeSettingsRoutes = require("./routes/homeSettings.routes");
-const searchRoutes = require('./routes/search.routes');
+const searchRoutes = require("./routes/search.routes");
 
 // Initialize Express application
 const app = express();
 
+// Trust proxy (important for Render / reverse proxies)
+app.set("trust proxy", 1);
+
 /**
- * ====================================
- * Security & Utility Middleware
- * ====================================
+- ====================================
+- Security & Utility Middleware
+- ====================================
  */
 
-// Security headers
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
-        scriptSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:", "https:"],
-      },
-    },
-  })
-);
+// CORS configuration (placed early so preflight requests always get CORS headers)
+const allowedOrigins = [
+  "http://localhost:3000",
+  "http://localhost:3001",
+  "http://localhost:5173",
+  "http://localhost:5000",
+  "https://gamersbd-frontend.vercel.app",
+  "https://gamers-bd-admin.vercel.app",
+  "https://gamersbd-server.onrender.com",
+  // Original
+  "http://gamersbd.ngengroup.org",
+  "https://gamersbd.ngengroup.org",
+  "http://gamersbd-server.ngengroup.org",
+  "https://gamersbd-server.ngengroup.org",
+  "http://gamersbd-admin.ngengroup.org",
+  "https://gamersbd-admin.ngengroup.org",
+];
 
-// CORS configuration
 const corsOptions = {
   origin: function (origin, callback) {
-    const allowedOrigins = [
-      "http://localhost:3000",
-      "http://localhost:3001",
-      "http://localhost:5173",
-      "http://localhost:5000",
-      "https://gamersbd-frontend.vercel.app",
-      "https://gamers-bd-admin.vercel.app",
-      "https://gamersbd-server.onrender.com",
-      // Original
-      "http://gamersbd.ngengroup.org",
-      "https://gamersbd.ngengroup.org",
-      "http://gamersbd-server.ngengroup.org",
-      "https://gamersbd-server.ngengroup.org",
-      "http://gamersbd-admin.ngengroup.org",
-      "https://gamersbd-admin.ngengroup.org",
-    ];
-
-    // Allow requests with no origin (like mobile apps, curl, etc)
+    // Allow requests with no origin (like mobile apps, curl, Postman, SSR)
     if (!origin) return callback(null, true);
 
     if (
-      allowedOrigins.indexOf(origin) !== -1 ||
+      allowedOrigins.includes(origin) ||
       process.env.NODE_ENV === "development"
     ) {
-      callback(null, true);
-    } else {
-      callback(new Error("Not allowed by CORS"));
+      return callback(null, true);
     }
+
+    return callback(new Error("Not allowed by CORS"));
   },
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
   allowedHeaders: [
@@ -109,6 +98,7 @@ const corsOptions = {
     "Accept",
     "X-Requested-With",
   ],
+  exposedHeaders: ["X-Cache"],
   credentials: true,
   optionsSuccessStatus: 200,
   preflightContinue: false,
@@ -116,8 +106,20 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 
-// Add OPTIONS handling for preflight requests
-app.options("*", cors(corsOptions));
+// Security headers
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", "data:", "blob:", "https:"],
+      },
+    },
+  })
+);
 
 // Request parsing
 app.use(express.json({ limit: "10mb" }));
@@ -136,7 +138,7 @@ if (process.env.NODE_ENV === "development") {
 // Global rate limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // Limit each IP to 100 requests per windowMs
+  max: 300, // Limit each IP to 300 requests per windowMs
   message: {
     success: false,
     message: "Too many requests from this IP, please try again later.",
@@ -157,17 +159,17 @@ const uploadLimiter = rateLimit({
 });
 
 /**
- * ====================================
- * Root Endpoint - API Information
- * ====================================
+- ====================================
+- Root Endpoint - API Information
+- ====================================
  */
 
 app.use("/", indexRoutes);
 
 /**
- * ====================================
- * API Routes
- * ====================================
+- ====================================
+- API Routes
+- ====================================
  */
 
 // Health check endpoint
@@ -241,10 +243,10 @@ app.use("/api/compare", compareRoutes);
 app.use("/api/reviews", reviewRoutes);
 
 // Home Settings routes (with upload rate limiting for image operations)
-app.use("/api/home-settings", homeSettingsRoutes);
+app.use("/api/home-settings", uploadLimiter, homeSettingsRoutes);
 
 // Search routes (protected)
-app.use('/api/search', searchRoutes);
+app.use("/api/search", searchRoutes);
 
 // Test endpoint for home settings
 app.get("/api/home-settings/test", (req, res) => {
@@ -307,9 +309,9 @@ app.get("/test-route", (req, res) => {
 });
 
 /**
- * ====================================
- * API Root - List all available API endpoints
- * ====================================
+- ====================================
+- API Root - List all available API endpoints
+- ====================================
  */
 app.get("/api", (req, res) => {
   const baseUrl = `${req.protocol}://${req.get("host")}`;
@@ -453,7 +455,11 @@ app.get("/api", (req, res) => {
       reviews: {
         base: `${baseUrl}/api/reviews`,
         endpoints: {
-          getProductReviews: { url: "/product/:productId", method: "GET", auth: false },
+          getProductReviews: {
+            url: "/product/:productId",
+            method: "GET",
+            auth: false,
+          },
           getUserReviews: { url: "/user/:userId", method: "GET", auth: true },
           addReview: { url: "/", method: "POST", auth: true },
           updateReview: { url: "/:id", method: "PUT", auth: true },
@@ -466,11 +472,11 @@ app.get("/api", (req, res) => {
 });
 
 /**
- * ====================================
- * 404 Handler - Route Not Found
- * ====================================
+- ====================================
+- 404 Handler - Route Not Found
+- ====================================
  */
-app.use("*", (req, res) => {
+app.use((req, res) => {
   res.status(404).json({
     success: false,
     error: "Route not found",
@@ -486,9 +492,9 @@ app.use("*", (req, res) => {
 });
 
 /**
- * ====================================
- * Global Error Handling Middleware
- * ====================================
+- ====================================
+- Global Error Handling Middleware
+- ====================================
  */
 app.use((err, req, res, next) => {
   console.error("Error:", err.stack);
@@ -541,13 +547,11 @@ app.use((err, req, res, next) => {
 // Graceful shutdown handling
 process.on("SIGTERM", () => {
   console.log("SIGTERM signal received: closing HTTP server");
-  // Close server and database connections here
   process.exit(0);
 });
 
 process.on("SIGINT", () => {
   console.log("SIGINT signal received: closing HTTP server");
-  // Close server and database connections here
   process.exit(0);
 });
 
