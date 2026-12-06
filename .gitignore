@@ -1,6 +1,5 @@
 # Dependencies
 node_modules/
-package-lock.json
 
 # Environment
 .env
@@ -26,3 +25,4 @@ dist/
 build/
 coverage/
 .nyc_output/
+/upload/

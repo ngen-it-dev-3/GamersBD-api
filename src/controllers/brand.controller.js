@@ -1,6 +1,14 @@
 const Brand = require("../models/Brand");
 const Product = require("../models/Product");
 
+const isValidImageSource = (value, legacyValue) =>
+  typeof value === "string" &&
+  (value.startsWith("http://") ||
+    (value.startsWith("https://") && !value.startsWith("data:image")) ||
+    value.startsWith("/upload/") ||
+    value.startsWith("/uploads/") ||
+    (value.startsWith("data:image/") && value === legacyValue));
+
 // @desc    Create new brand
 // @route   POST /api/brands
 // @access  Private/Admin
@@ -33,25 +41,17 @@ const createBrand = async (req, res) => {
     }
 
     // Validate images if provided
-    if (
-      brandData.logo &&
-      !brandData.logo.startsWith("data:image") &&
-      !brandData.logo.startsWith("http")
-    ) {
+    if (brandData.logo && !isValidImageSource(brandData.logo)) {
       return res.status(400).json({
         success: false,
-        message: "Logo must be a valid base64 image or URL",
+        message: "Upload logo files using multipart/form-data",
       });
     }
 
-    if (
-      brandData.coverImage &&
-      !brandData.coverImage.startsWith("data:image") &&
-      !brandData.coverImage.startsWith("http")
-    ) {
+    if (brandData.coverImage && !isValidImageSource(brandData.coverImage)) {
       return res.status(400).json({
         success: false,
-        message: "Cover image must be a valid base64 image or URL",
+        message: "Upload cover images using multipart/form-data",
       });
     }
 
@@ -237,6 +237,13 @@ const getBrandByIdentifier = async (req, res) => {
 const updateBrand = async (req, res) => {
   try {
     const updates = req.body;
+    const existingBrand = await Brand.findById(req.params.id).lean();
+    if (!existingBrand) {
+      return res.status(404).json({
+        success: false,
+        message: "Brand not found",
+      });
+    }
 
     // Remove fields that shouldn't be updated directly
     delete updates._id;
@@ -260,25 +267,20 @@ const updateBrand = async (req, res) => {
     }
 
     // Validate images if provided
-    if (
-      updates.logo &&
-      !updates.logo.startsWith("data:image") &&
-      !updates.logo.startsWith("http")
-    ) {
+    if (updates.logo && !isValidImageSource(updates.logo, existingBrand.logo)) {
       return res.status(400).json({
         success: false,
-        message: "Logo must be a valid base64 image or URL",
+        message: "Upload logo files using multipart/form-data",
       });
     }
 
     if (
       updates.coverImage &&
-      !updates.coverImage.startsWith("data:image") &&
-      !updates.coverImage.startsWith("http")
+      !isValidImageSource(updates.coverImage, existingBrand.coverImage)
     ) {
       return res.status(400).json({
         success: false,
-        message: "Cover image must be a valid base64 image or URL",
+        message: "Upload cover images using multipart/form-data",
       });
     }
 

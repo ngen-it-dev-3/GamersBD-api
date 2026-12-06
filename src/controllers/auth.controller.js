@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const emailService = require('../services/email.service');
 
 /* =========================
    GENERATE JWT TOKEN
@@ -25,14 +26,15 @@ const register = async (req, res) => {
       });
     }
 
-    if (password.length < 6) {
+    if (password.length < 8) {
       return res.status(400).json({
         success: false,
-        message: 'Password must be at least 6 characters'
+        message: 'Password must be at least 8 characters'
       });
     }
 
-    const exists = await User.findOne({ email });
+    const normalizedEmail = email.trim().toLowerCase();
+    const exists = await User.findOne({ email: normalizedEmail });
     if (exists) {
       return res.status(400).json({
         success: false,
@@ -47,7 +49,7 @@ const register = async (req, res) => {
 
     const user = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       password,
       firstName,
       lastName
@@ -89,7 +91,7 @@ const login = async (req, res) => {
       });
     }
 
-    const user = await User.findOne({ email }).select('+password');
+    const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+password');
 
     if (!user) {
       return res.status(401).json({
@@ -104,6 +106,13 @@ const login = async (req, res) => {
       return res.status(401).json({
         success: false,
         message: 'Invalid credentials'
+      });
+    }
+
+    if (user.status !== 'active') {
+      return res.status(403).json({
+        success: false,
+        message: 'This account is not available',
       });
     }
 
@@ -184,6 +193,25 @@ const updateProfile = async (req, res) => {
       'gender'
     ];
 
+    if (req.body.avatar !== undefined && req.body.avatar !== null) {
+      const avatar = req.body.avatar;
+      const isExistingLegacyImage =
+        typeof avatar === 'string' &&
+        avatar.startsWith('data:image/') &&
+        avatar === user.avatar;
+      const isUploadedImage =
+        typeof avatar === 'string' &&
+        (/^https?:\/\//.test(avatar) ||
+          avatar.startsWith('/upload/') ||
+          avatar.startsWith('/uploads/'));
+      if (!isExistingLegacyImage && !isUploadedImage) {
+        return res.status(400).json({
+          success: false,
+          message: 'Upload avatar files using multipart/form-data',
+        });
+      }
+    }
+
     fields.forEach(field => {
       if (req.body[field] !== undefined) {
         user[field] = req.body[field];
@@ -196,6 +224,9 @@ const updateProfile = async (req, res) => {
 
     if (req.body.social) {
       user.social = { ...user.social, ...req.body.social };
+    }
+    if (req.body.preferences) {
+      user.preferences = { ...user.preferences, ...req.body.preferences };
     }
 
     // Update full name
@@ -230,6 +261,12 @@ const changePassword = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Current password and new password are required'
+      });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 8 characters',
       });
     }
 
@@ -281,22 +318,19 @@ const forgotPassword = async (req, res) => {
       });
     }
 
-    const user = await User.findOne({ email });
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: 'User not found with this email'
-      });
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
+    if (user) {
+      const resetToken = user.generatePasswordResetToken();
+      await user.save();
+      const emailResult = await emailService.sendPasswordResetEmail(user, resetToken);
+      if (!emailResult.success) {
+        console.error('Password reset email delivery failed:', emailResult.error);
+      }
     }
 
-    const resetToken = user.generatePasswordResetToken();
-    await user.save();
-
-    res.json({
+    res.status(202).json({
       success: true,
-      message: 'Password reset token generated',
-      resetToken // ⚠️ In production, send this via email instead
+      message: 'If an account exists for that email, password reset instructions will be sent.',
     });
 
   } catch (error) {
@@ -318,6 +352,12 @@ const resetPassword = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Token and new password are required'
+      });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 8 characters',
       });
     }
 

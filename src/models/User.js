@@ -28,7 +28,7 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: true,
-      minlength: 6,
+      minlength: 8,
       select: false
     },
 
@@ -48,7 +48,7 @@ const userSchema = new mongoose.Schema(
     },
 
     // =========================
-    // AVATAR (BASE64 URL)
+    // Accept existing data URLs and new file-backed image URLs.
     // =========================
     avatar: {
       type: String,
@@ -56,9 +56,13 @@ const userSchema = new mongoose.Schema(
       validate: {
         validator: function (v) {
           if (!v) return true;
-          return /^data:image\/(png|jpg|jpeg|webp|gif);base64,/.test(v);
+          return (
+            /^data:image\/(png|jpg|jpeg|webp|gif);base64,/.test(v) ||
+            /^https?:\/\//.test(v) ||
+            /^\/upload\/[a-zA-Z0-9._-]+$/.test(v)
+          );
         },
-        message: 'Avatar must be valid Base64 image string'
+        message: 'Avatar must be a valid image URL'
       }
     },
 

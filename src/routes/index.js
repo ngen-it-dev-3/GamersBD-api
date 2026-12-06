@@ -6,6 +6,7 @@ router.get('/', (req, res) => {
     const uptime = process.uptime();
     const currentYear = new Date().getFullYear();
     const NODE_ENV = process.env.NODE_ENV || 'development';
+    const apiBaseUrl = `${req.protocol}://${req.get('host')}/api`;
     const dbState = mongoose.connection.readyState;
     const isDbConnected = dbState === 1;
 
@@ -127,65 +128,65 @@ router.get('/', (req, res) => {
                 <div class="section-title">🔗 API Endpoints</div>
                 <div class="endpoint-grid">
                     <div class="endpoint-item">
-                        <a href="https://gamersbd-server.onrender.com/api/products" target="_blank">
+                        <a href="${apiBaseUrl}/products" target="_blank">
                             <span class="endpoint-method method-get">GET</span>
-                            <span class="endpoint-path">https://gamersbd-server.onrender.com/api/products</span>
+                            <span class="endpoint-path">${apiBaseUrl}/products</span>
                             <div class="endpoint-desc">Get all products with pagination</div>
                         </a>
                     </div>
                     <div class="endpoint-item">
-                        <a href="https://gamersbd-server.onrender.com/api/products/69d642e22f78882d7ad10ad0" target="_blank">
+                        <a href="${apiBaseUrl}/products/69d642e22f78882d7ad10ad0" target="_blank">
                             <span class="endpoint-method method-get">GET</span>
-                            <span class="endpoint-path">https://gamersbd-server.onrender.com/api/products/:id</span>
+                            <span class="endpoint-path">${apiBaseUrl}/products/:id</span>
                             <div class="endpoint-desc">Get single product by ID</div>
                         </a>
                     </div>
                     <div class="endpoint-item">
-                        <a href="https://gamersbd-server.onrender.com/api/categories" target="_blank">
+                        <a href="${apiBaseUrl}/categories" target="_blank">
                             <span class="endpoint-method method-get">GET</span>
-                            <span class="endpoint-path">https://gamersbd-server.onrender.com/api/categories</span>
+                            <span class="endpoint-path">${apiBaseUrl}/categories</span>
                             <div class="endpoint-desc">Get all categories</div>
                         </a>
                     </div>
                     <div class="endpoint-item">
-                        <a href="https://gamersbd-server.onrender.com/api/categories/699fd6b65e403c1dc2aa2b5f" target="_blank">
+                        <a href="${apiBaseUrl}/categories/699fd6b65e403c1dc2aa2b5f" target="_blank">
                             <span class="endpoint-method method-get">GET</span>
-                            <span class="endpoint-path">https://gamersbd-server.onrender.com/api/categories/:id</span>
+                            <span class="endpoint-path">${apiBaseUrl}/categories/:id</span>
                             <div class="endpoint-desc">Get category by ID</div>
                         </a>
                     </div>
                     <div class="endpoint-item">
-                        <a href="https://gamersbd-server.onrender.com/api/auth/register" target="_blank">
+                        <a href="${apiBaseUrl}/auth/register" target="_blank">
                             <span class="endpoint-method method-post">POST</span><span
-                                class="endpoint-path">https://gamersbd-server.onrender.com/api/auth/register</span>
+                                class="endpoint-path">${apiBaseUrl}/auth/register</span>
                             <div class="endpoint-desc">Register new user</div>
                         </a>
                     </div>
                     <div class="endpoint-item">
-                        <a href="https://gamersbd-server.onrender.com/api/auth/login" target="_blank">
+                        <a href="${apiBaseUrl}/auth/login" target="_blank">
                             <span class="endpoint-method method-post">POST</span>
-                            <span class="endpoint-path">https://gamersbd-server.onrender.com/api/auth/login</span>
+                            <span class="endpoint-path">${apiBaseUrl}/auth/login</span>
                             <div class="endpoint-desc">User login</div>
                         </a>
                     </div>
                     <div class="endpoint-item">
-                        <a href="https://gamersbd-server.onrender.com/api/orders" target="_blank">
+                        <a href="${apiBaseUrl}/orders" target="_blank">
                             <span class="endpoint-method method-get">GET</span>
-                            <span class="endpoint-path">https://gamersbd-server.onrender.com/api/orders</span>
+                            <span class="endpoint-path">${apiBaseUrl}/orders</span>
                             <div class="endpoint-desc">Get user orders</div>
                         </a>
                     </div>
                     <div class="endpoint-item">
-                        <a href="https://gamersbd-server.onrender.com/api/orders" target="_blank">
+                        <a href="${apiBaseUrl}/orders" target="_blank">
                             <span class="endpoint-method method-post">POST</span>
-                            <span class="endpoint-path">https://gamersbd-server.onrender.com/api/orders</span>
+                            <span class="endpoint-path">${apiBaseUrl}/orders</span>
                             <div class="endpoint-desc">Create new order</div>
                         </a>
                     </div>
                     <div class="endpoint-item">
-                        <a href="https://gamersbd-server.onrender.com/health" target="_blank">
+                        <a href="${apiBaseUrl}/health" target="_blank">
                             <span class="endpoint-method method-get">GET</span>
-                            <span class="endpoint-path">https://gamersbd-server.onrender.com/health</span>
+                            <span class="endpoint-path">${apiBaseUrl}/health</span>
                             <div class="endpoint-desc">Health check endpoint</div>
                         </a>
                     </div>

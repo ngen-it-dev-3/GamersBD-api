@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const Category = require('../models/Category'); // ← ADD THIS LINE
+const { protect, authorize } = require('../middleware/auth.middleware');
 const {
   getCategories,
   getCategoryById,
@@ -34,13 +35,13 @@ router.get('/:id/products', cacheMiddleware(120), getProductsByCategory);
 router.get('/:id', cacheMiddleware(300), getCategoryById);
 
 // Admin routes (no cache)
-router.post('/', createCategory);
-router.put('/:id', updateCategory);
-router.delete('/:id', deleteCategory);
-router.post('/clear-cache', clearCategoryCache); // Admin only
+router.post('/', protect, authorize('admin'), createCategory);
+router.put('/:id', protect, authorize('admin'), updateCategory);
+router.delete('/:id', protect, authorize('admin'), deleteCategory);
+router.post('/clear-cache', protect, authorize('admin'), clearCategoryCache);
 
 // Debug route - Add this at the end
-router.get('/debug/all', async (req, res) => {
+router.get('/debug/all', protect, authorize('admin'), async (req, res) => {
   try {
     const total = await Category.countDocuments();
     const active = await Category.countDocuments({ isActive: true });

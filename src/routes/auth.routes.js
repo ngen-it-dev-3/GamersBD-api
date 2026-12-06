@@ -14,6 +14,14 @@ const {
   resetPassword
 } = require('../controllers/auth.controller');
 const { protect, authorize } = require('../middleware/auth.middleware');
+const rateLimit = require('express-rate-limit');
+
+const passwordResetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 // ====================================
 // ROOT ROUTE - This fixes the 404
@@ -52,7 +60,7 @@ router.get('/test', (req, res) => {
 // ====================================
 router.post('/register', register);
 router.post('/login', login);
-router.post('/forgot-password', forgotPassword);
+router.post('/forgot-password', passwordResetLimiter, forgotPassword);
 router.post('/reset-password', resetPassword);
 
 // ====================================

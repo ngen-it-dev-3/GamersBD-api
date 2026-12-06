@@ -2,13 +2,6 @@ require("dotenv").config();
 const mongoose = require("mongoose");
 const app = require("./src/app");
 const os = require("os");
-const dns = require("dns");
-
-// =========================
-// 🌐 FORCE DNS FIX (CRITICAL)
-// =========================
-dns.setDefaultResultOrder("ipv4first");
-dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
 // =========================
 // 📋 CONFIGURATION
@@ -17,21 +10,6 @@ const PORT = parseInt(process.env.PORT, 10) || 5000;
 const NODE_ENV = process.env.NODE_ENV || "development";
 const isProduction = NODE_ENV === "production";
 const mongoURI = process.env.MONGO_URI;
-
-// server.js or app.js
-const compression = require("compression");
-app.use(
-  compression({
-    level: 6, // Compression level
-    threshold: 1024, // Only compress responses > 1KB
-    filter: (req, res) => {
-      if (req.headers["x-no-compression"]) {
-        return false;
-      }
-      return compression.filter(req, res);
-    },
-  }),
-);
 
 // =========================
 // 🔍 VALIDATION
@@ -119,9 +97,6 @@ const connectDB = async () => {
       maxPoolSize: isProduction ? 20 : 10,
       minPoolSize: isProduction ? 5 : 2,
     };
-
-    const sanitizedURI = mongoURI.replace(/\/\/.*@/, "//***:***@");
-    console.log(`   Database URI: ${sanitizedURI}`);
 
     await mongoose.connect(mongoURI, options);
     reconnectAttempts = 0;

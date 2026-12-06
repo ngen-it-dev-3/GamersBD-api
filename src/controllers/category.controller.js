@@ -10,25 +10,23 @@ const categoryCache = new NodeCache({
 });
 
 // Helper function to validate and process Base64 image
-const processBase64Image = (base64String) => {
-  if (!base64String) return null;
-  
+const processImageSource = (imageSource, legacyValue) => {
+  if (!imageSource) return null;
+
   const base64Regex = /^data:image\/(jpeg|jpg|png|webp|gif|bmp);base64,/;
-  
-  if (base64Regex.test(base64String)) {
-    const base64Data = base64String.split(',')[1];
-    const base64Size = Buffer.from(base64Data, 'base64').length;
-    if (base64Size > 2 * 1024 * 1024) {
-      throw new Error('Image size must be less than 2MB');
+  if (imageSource.startsWith('data:image/')) {
+    if (imageSource === legacyValue) return imageSource;
+    if (!base64Regex.test(imageSource)) {
+      throw new Error('Unsupported image format');
     }
-    return base64String;
+    throw new Error('Upload image files using multipart/form-data');
   }
-  
-  if (base64String && (base64String.startsWith('http') || base64String.startsWith('/uploads'))) {
-    return base64String;
+
+  if (/^https?:\/\//.test(imageSource) || imageSource.startsWith('/uploads/') || imageSource.startsWith('/upload/')) {
+    return imageSource;
   }
-  
-  return null;
+
+  throw new Error('Invalid image source');
 };
 
 // Helper function to generate cache key
@@ -44,7 +42,6 @@ const getCategories = async (req, res) => {
     // Check cache first
     let cachedData = categoryCache.get(cacheKey);
     if (cachedData) {
-      console.log('✅ Returning cached categories');
       res.set('X-Cache', 'HIT');
       res.set('Cache-Control', 'public, max-age=300');
       return res.status(200).json({
@@ -54,8 +51,6 @@ const getCategories = async (req, res) => {
         cached: true
       });
     }
-    
-    console.log('📡 Fetching categories from database...');
     
     // Optimized query - select only needed fields, use lean() for better performance
     const categories = await Category.find(
@@ -77,8 +72,6 @@ const getCategories = async (req, res) => {
     
     // Store in cache
     categoryCache.set(cacheKey, categories);
-    console.log(`✅ Cached ${categories.length} categories`);
-    
     // Set cache headers for CDN/browser
     res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
     res.set('X-Cache', 'MISS');
@@ -106,7 +99,6 @@ const getCategoryTree = async (req, res) => {
     // Check cache
     let cachedData = categoryCache.get(cacheKey);
     if (cachedData) {
-      console.log('✅ Returning cached category tree');
       res.set('X-Cache', 'HIT');
       res.set('Cache-Control', 'public, max-age=600');
       return res.status(200).json({
@@ -115,8 +107,6 @@ const getCategoryTree = async (req, res) => {
         cached: true
       });
     }
-    
-    console.log('🌲 Building category tree from database...');
     
     // Get ALL active categories in a single query (no N+1 problem)
     const allCategories = await Category.find(
@@ -177,8 +167,6 @@ const getCategoryTree = async (req, res) => {
     
     // Cache the result
     categoryCache.set(cacheKey, roots);
-    console.log(`✅ Cached category tree with ${roots.length} root categories`);
-    
     // Set cache headers (longer TTL for tree)
     res.set('Cache-Control', 'public, max-age=600, stale-while-revalidate=120');
     res.set('X-Cache', 'MISS');
@@ -590,13 +578,14 @@ const createCategory = async (req, res) => {
       }
     }
     
-    // Process Base64 images
+    // New image uploads must be stored as files; existing legacy data URLs are
+    // retained only when an edit leaves them unchanged.
     let processedImage = null;
     let processedBannerImage = null;
     
     try {
-      processedImage = processBase64Image(image);
-      processedBannerImage = processBase64Image(bannerImage);
+      processedImage = processImageSource(image);
+      processedBannerImage = processImageSource(bannerImage);
     } catch (error) {
       return res.status(400).json({
         success: false,
@@ -622,7 +611,6 @@ const createCategory = async (req, res) => {
     
     // Clear all caches after creating new category
     categoryCache.flushAll();
-    console.log('🗑️ Cache cleared after category creation');
     
     res.status(201).json({
       success: true,
@@ -663,10 +651,17 @@ const updateCategory = async (req, res) => {
       metaDescription: metaDescription || "",
     };
     
-    // Process Base64 images if provided
+    const existingCategory = await Category.findById(req.params.id).lean();
+    if (!existingCategory) {
+      return res.status(404).json({
+        success: false,
+        message: "Category not found",
+      });
+    }
+
     if (image !== undefined) {
       try {
-        updateData.image = processBase64Image(image);
+        updateData.image = processImageSource(image, existingCategory.image);
       } catch (error) {
         return res.status(400).json({
           success: false,
@@ -677,7 +672,7 @@ const updateCategory = async (req, res) => {
     
     if (bannerImage !== undefined) {
       try {
-        updateData.bannerImage = processBase64Image(bannerImage);
+        updateData.bannerImage = processImageSource(bannerImage, existingCategory.bannerImage);
       } catch (error) {
         return res.status(400).json({
           success: false,
@@ -733,7 +728,6 @@ const updateCategory = async (req, res) => {
     
     // Clear all caches after update
     categoryCache.flushAll();
-    console.log('🗑️ Cache cleared after category update');
     
     res.status(200).json({
       success: true,
@@ -772,7 +766,6 @@ const deleteCategory = async (req, res) => {
     
     // Clear all caches after deletion
     categoryCache.flushAll();
-    console.log('🗑️ Cache cleared after category deletion');
     
     res.status(200).json({
       success: true,
@@ -790,7 +783,6 @@ const deleteCategory = async (req, res) => {
 const clearCategoryCache = async (req, res) => {
   try {
     categoryCache.flushAll();
-    console.log('🗑️ Category cache cleared manually');
     res.status(200).json({
       success: true,
       message: 'Category cache cleared successfully'

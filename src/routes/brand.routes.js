@@ -25,24 +25,12 @@ router.get("/", getBrands);
 // Get single brand by ID or slug (catch-all for identifiers)
 router.get("/:identifier", getBrandByIdentifier);
 
-// ============= PUBLIC ROUTES (NO AUTH REQUIRED) =============
-
-// Create brand - PUBLIC
-router.post("/", createBrand);
-
-// Update brand - PUBLIC (removed authentication)
-router.put("/:id", updateBrand);
-
-// Delete brand - PUBLIC (removed authentication)
-router.delete("/:id", deleteBrand);
-
-// Toggle status - PUBLIC (removed authentication)
-router.patch("/:id/toggle-status", toggleBrandStatus);
-
-// Toggle popular - PUBLIC (removed authentication)
-router.patch("/:id/toggle-popular", togglePopularStatus);
-
-// ============= PROTECTED ROUTES (ADMIN ONLY) - Keep these if needed =============
+// Brand management is admin-only.
+router.post("/", protect, authorize("admin"), createBrand);
+router.put("/:id", protect, authorize("admin"), updateBrand);
+router.delete("/:id", protect, authorize("admin"), deleteBrand);
+router.patch("/:id/toggle-status", protect, authorize("admin"), toggleBrandStatus);
+router.patch("/:id/toggle-popular", protect, authorize("admin"), togglePopularStatus);
 
 // Bulk operations
 router.patch("/bulk", protect, authorize("admin"), bulkUpdateBrands);

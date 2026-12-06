@@ -37,7 +37,6 @@ const getCacheKey = (prefix, params = {}) => {
 
 const clearProductCaches = () => {
   productCache.flushAll();
-  console.log("🗑️ All product caches cleared");
 };
 
 const toPositiveInt = (value, fallback) => {
@@ -106,7 +105,6 @@ const createProduct = async (req, res) => {
       if (typeof img !== "string") return false;
       const trimmed = img.trim();
       return (
-        trimmed.startsWith("data:image/") ||
         trimmed.startsWith("http://") ||
         trimmed.startsWith("https://") ||
         trimmed.startsWith("/")
@@ -120,9 +118,11 @@ const createProduct = async (req, res) => {
       });
     }
 
-    if (Array.isArray(productData.images)) {
-      const invalidImg = productData.images.some((img) => img && !isValidImageSource(img));
-      if (invalidImg) {
+    if (productData.images !== undefined) {
+      if (
+        !Array.isArray(productData.images) ||
+        productData.images.some((img) => img && !isValidImageSource(img))
+      ) {
         return res.status(400).json({
           success: false,
           message: "One or more gallery images have an invalid format",
@@ -430,6 +430,36 @@ const updateProduct = async (req, res) => {
       });
     }
 
+    const isUnchangedLegacyImage = (value, previousValues) =>
+      typeof value === "string" &&
+      value.startsWith("data:image/") &&
+      previousValues.includes(value);
+    if (
+      updates.mainImage !== undefined &&
+      !isValidImageSource(updates.mainImage) &&
+      !isUnchangedLegacyImage(updates.mainImage, [existingProduct.mainImage])
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Upload image files using multipart/form-data",
+      });
+    }
+    if (updates.images !== undefined) {
+      if (
+        !Array.isArray(updates.images) ||
+        updates.images.some(
+          (image) =>
+            !isValidImageSource(image) &&
+            !isUnchangedLegacyImage(image, existingProduct.images || []),
+        )
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Upload image files using multipart/form-data",
+        });
+      }
+    }
+
     if (
       updates.category &&
       existingProduct.category &&
@@ -473,9 +503,10 @@ const deleteProduct = async (req, res) => {
     const product = await Product.findById(req.params.id);
 
     if (!product) {
-      return res.status(404).json({
-        success: false,
-        message: "Product not found",
+      clearProductCaches();
+      return res.status(200).json({
+        success: true,
+        message: "Product was already deleted",
       });
     }
 
@@ -758,7 +789,7 @@ const getAllOffers = async (req, res) => {
     })
       .populate("category", "name slug")
       .populate("brand", "name logo")
-      .select("-__v -specifications")
+      .select("-__v -specifications -images")
       .lean()
       .sort({ offerPriority: -1, createdAt: -1 })
       .allowDiskUse(true)
@@ -905,7 +936,7 @@ const getLatestProducts = async (req, res) => {
     const products = await Product.find({ isActive: true })
       .populate("category", "name slug")
       .populate("brand", "name logo")
-      .select("-__v -specifications")
+      .select("-__v -specifications -images")
       .lean()
       .sort({ createdAt: -1 })
       .allowDiskUse(true)

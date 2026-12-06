@@ -27,7 +27,6 @@ const populateCart = async (cart) => {
 // @access  Private
 const getCart = async (req, res) => {
   try {
-    console.log("📦 Getting cart for user:", req.user._id);
     
     let cart = await Cart.findOne({ user: req.user._id });
 
@@ -85,7 +84,6 @@ const getCart = async (req, res) => {
 // @route   POST /api/cart/add
 // @access  Private
 const addToCart = async (req, res) => {
-  console.log("📦 Adding to cart:", req.body);
 
   try {
     const { productId, quantity = 1, platform = "PS5" } = req.body;
@@ -182,7 +180,6 @@ const updateCartItem = async (req, res) => {
     const { quantity } = req.body;
     const { itemId } = req.params;
 
-    console.log("🔄 Updating cart item:", { itemId, quantity });
 
     if (!quantity || quantity < 1) {
       return res.status(400).json({
@@ -259,7 +256,6 @@ const removeFromCart = async (req, res) => {
   try {
     const { itemId } = req.params;
 
-    console.log("🗑️ Removing from cart:", { itemId });
 
     const cart = await Cart.findOne({ user: req.user._id });
 
@@ -312,7 +308,6 @@ const removeFromCart = async (req, res) => {
 // @access  Private
 const clearCart = async (req, res) => {
   try {
-    console.log("🗑️ Clearing cart for user:", req.user._id);
 
     const cart = await Cart.findOne({ user: req.user._id });
 
@@ -424,8 +419,6 @@ const syncGuestCart = async (req, res) => {
     const { guestItems } = req.body;
     const userId = req.user._id;
 
-    console.log("🔄 Syncing cart for user:", userId);
-    console.log("📦 Guest items to sync:", guestItems?.length || 0);
 
     // Find or create user cart
     let cart = await Cart.findOne({ user: userId });
@@ -494,7 +487,6 @@ const syncGuestCart = async (req, res) => {
     
     const { totalItems, subtotal } = calculateCartTotals(cart.items);
 
-    console.log(`✅ Cart synced: ${syncedCount} items added, ${failedCount} failed`);
 
     res.json({
       success: true,

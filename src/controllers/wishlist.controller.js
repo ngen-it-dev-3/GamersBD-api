@@ -7,7 +7,6 @@ const Product = require('../models/Product');
 // @access  Private
 const getWishlist = async (req, res) => {
   try {
-    console.log('Fetching wishlist for user:', req.user._id);
     
     let wishlist = await Wishlist.findOne({ user: req.user._id })
       .populate({
@@ -74,7 +73,6 @@ const addToWishlist = async (req, res) => {
   try {
     const { productId } = req.body;
     
-    console.log('Adding to wishlist:', { userId: req.user._id, productId });
 
     if (!productId) {
       return res.status(400).json({
@@ -151,7 +149,6 @@ const removeFromWishlist = async (req, res) => {
   try {
     const { itemId } = req.params;
 
-    console.log('Removing from wishlist:', { userId: req.user._id, itemId });
 
     const wishlist = await Wishlist.findOne({ user: req.user._id });
     
@@ -228,7 +225,6 @@ const checkWishlist = async (req, res) => {
   try {
     const { productId } = req.params;
 
-    console.log('Checking wishlist:', { userId: req.user._id, productId });
 
     const wishlist = await Wishlist.findOne({ user: req.user._id });
     

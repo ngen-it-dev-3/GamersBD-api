@@ -13,6 +13,7 @@ const {
   getBlogsByCategory,
   getBlogStats,
 } = require("../controllers/blog.controller");
+const { protect, authorize } = require("../middleware/auth.middleware");
 
 // ============= PUBLIC ROUTES =============
 
@@ -34,16 +35,10 @@ router.get("/:identifier", getBlogByIdentifier);
 // Get comments for a blog
 router.get("/:id/comments", getComments);
 
-// ============= PUBLIC CRUD OPERATIONS =============
-
-// Create blog
-router.post("/", createBlog);
-
-// Update blog
-router.put("/:id", updateBlog);
-
-// Delete blog
-router.delete("/:id", deleteBlog);
+// Blog management is admin-only.
+router.post("/", protect, authorize("admin"), createBlog);
+router.put("/:id", protect, authorize("admin"), updateBlog);
+router.delete("/:id", protect, authorize("admin"), deleteBlog);
 
 // Like blog
 router.post("/:id/like", toggleLike);

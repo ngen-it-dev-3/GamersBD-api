@@ -73,7 +73,7 @@ const productSchema = new mongoose.Schema(
       index: true,
     },
 
-    // Images - Base64 strings
+    // Keep accepting legacy data URLs while allowing file-backed image URLs.
     mainImage: {
       type: String,
       required: [true, "Main image is required"],
@@ -84,9 +84,13 @@ const productSchema = new mongoose.Schema(
         type: String,
         validate: {
           validator: function (v) {
-            return /^data:image\/(jpeg|jpg|png|gif|webp);base64,/.test(v);
+            return (
+              /^data:image\/(jpeg|jpg|png|gif|webp);base64,/.test(v) ||
+              /^https?:\/\//.test(v) ||
+              /^\/upload\/[a-zA-Z0-9._-]+$/.test(v)
+            );
           },
-          message: "Invalid image format. Must be base64 encoded image",
+          message: "Invalid image URL",
         },
       },
     ],

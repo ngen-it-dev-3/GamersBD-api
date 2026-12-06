@@ -1,5 +1,15 @@
 const Blog = require("../models/Blog");
 
+const isValidImageSource = (value, legacyValue) =>
+  typeof value === "string" &&
+  (value.startsWith("http://") ||
+    (value.startsWith("https://") && !value.startsWith("data:image")) ||
+    value.startsWith("/upload/") ||
+    value.startsWith("/uploads/") ||
+    (value.startsWith("data:image/") && value === legacyValue));
+const hasInlineImage = (value) =>
+  typeof value === "string" && /data:image\/[^;]+;base64,/i.test(value);
+
 // Generate slug helper
 const generateSlug = (title) => {
   return title
@@ -34,14 +44,25 @@ const createBlog = async (req, res) => {
     }
 
     // Validate image
+    if (blogData.image && !isValidImageSource(blogData.image)) {
+      return res.status(400).json({
+        success: false,
+        message: "Upload blog images using multipart/form-data",
+      });
+    }
     if (
-      blogData.image &&
-      !blogData.image.startsWith("data:image") &&
-      !blogData.image.startsWith("http")
+      blogData.author?.avatar &&
+      !isValidImageSource(blogData.author.avatar)
     ) {
       return res.status(400).json({
         success: false,
-        message: "Image must be a valid base64 image or URL",
+        message: "Upload author avatars using multipart/form-data",
+      });
+    }
+    if (hasInlineImage(blogData.content)) {
+      return res.status(400).json({
+        success: false,
+        message: "Inline image data is not allowed in blog content",
       });
     }
 
@@ -216,12 +237,43 @@ const updateBlog = async (req, res) => {
   try {
     const { id } = req.params;
     const updates = req.body;
+    const existingBlog = await Blog.findById(id).lean();
+    if (!existingBlog) {
+      return res.status(404).json({
+        success: false,
+        message: "Blog not found",
+      });
+    }
 
     // Remove fields that shouldn't be updated directly
     delete updates._id;
     delete updates.createdAt;
     delete updates.views;
     delete updates.commentCount;
+
+    for (const [imageValue, previousValue] of [
+      [updates.image, existingBlog.image],
+      [updates.author?.avatar, existingBlog.author?.avatar],
+    ]) {
+      if (
+        imageValue &&
+        !isValidImageSource(imageValue, previousValue)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Upload blog images using multipart/form-data",
+        });
+      }
+    }
+    if (
+      hasInlineImage(updates.content) &&
+      updates.content !== existingBlog.content
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Upload blog images using multipart/form-data",
+      });
+    }
 
     // Check if title is being updated
     if (updates.title) {
@@ -341,6 +393,12 @@ const addComment = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Comment text is required",
+      });
+    }
+    if (avatar && !isValidImageSource(avatar)) {
+      return res.status(400).json({
+        success: false,
+        message: "Upload comment avatars using multipart/form-data",
       });
     }
 
