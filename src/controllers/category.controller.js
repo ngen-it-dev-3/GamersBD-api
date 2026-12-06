@@ -507,7 +507,7 @@ const getProductsByCategory = async (req, res) => {
         category: id,
         isActive: true,
       })
-      .select('_id name price discountPrice originalPrice images mainImage rating inStock stock slug')
+      .select('_id name price discountPrice originalPrice images mainImage rating inStock stock slug ageRange type tags platform genre')
       .lean()
       .limit(50)
       .maxTimeMS(3000)
