@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const Wishlist = require('../models/Wishlist');
 const Product = require('../models/Product');
 
@@ -255,10 +256,49 @@ const checkWishlist = async (req, res) => {
   }
 };
 
+const updateWishlistSettings = async (req, res) => {
+  try {
+    const { name, isPublic } = req.body;
+    const wishlist = await Wishlist.findOneAndUpdate(
+      { user: req.user._id },
+      {
+        ...(typeof name === 'string' ? { name: name.trim() || 'My Wishlist' } : {}),
+        ...(typeof isPublic === 'boolean' ? { isPublic } : {}),
+      },
+      { new: true, upsert: true, setDefaultsOnInsert: true }
+    );
+
+    if (typeof isPublic === 'boolean') {
+      wishlist.shareId = isPublic
+        ? (wishlist.shareId || crypto.randomBytes(12).toString('hex'))
+        : undefined;
+      await wishlist.save();
+    }
+
+    res.json({
+      success: true,
+      wishlist: {
+        _id: wishlist._id,
+        name: wishlist.name,
+        isPublic: wishlist.isPublic,
+        shareId: wishlist.shareId,
+        totalItems: wishlist.items.length,
+        items: wishlist.items,
+        createdAt: wishlist.createdAt,
+        updatedAt: wishlist.updatedAt
+      }
+    });
+  } catch (error) {
+    console.error('Update wishlist settings error:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 module.exports = {
   getWishlist,
   addToWishlist,
   removeFromWishlist,
   clearWishlist,
-  checkWishlist
+  checkWishlist,
+  updateWishlistSettings
 };

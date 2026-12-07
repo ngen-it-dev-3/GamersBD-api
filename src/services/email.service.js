@@ -284,6 +284,30 @@ class EmailService {
     );
   }
 
+  async sendCheckoutCredentials(user, temporaryPassword) {
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[character]));
+
+    return this.sendEmail(
+      user.email,
+      'Your GamersBD account and order details',
+      `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222">
+        <h2>Thank you for your order, ${escapeHtml(user.name)}!</h2>
+        <p>We created a GamersBD account for you so you can track your order.</p>
+        <p><strong>Email:</strong> ${escapeHtml(user.email)}<br>
+        <strong>Temporary password:</strong> ${escapeHtml(temporaryPassword)}</p>
+        <p><a href="${escapeHtml(frontendUrl)}/auth">Log in to GamersBD</a> and change this password after signing in.</p>
+        <p>If you did not place this order, please contact our support team.</p>
+      </div>`
+    );
+  }
+
   /**
    * Send order confirmation email
    */

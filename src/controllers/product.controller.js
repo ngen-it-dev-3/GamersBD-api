@@ -72,6 +72,12 @@ const buildPriceFilter = (minPrice, maxPrice) => {
 
 const escapeRegex = (str = "") => String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const isValidImageSource = (image) => {
+  if (typeof image !== "string") return false;
+  const source = image.trim();
+  return source.startsWith("http://") || source.startsWith("https://") || source.startsWith("/");
+};
+
 // @desc    Create new product
 // @route   POST /api/products
 // @access  Private/Admin
@@ -100,16 +106,6 @@ const createProduct = async (req, res) => {
         message: "Brand is required",
       });
     }
-
-    const isValidImageSource = (img) => {
-      if (typeof img !== "string") return false;
-      const trimmed = img.trim();
-      return (
-        trimmed.startsWith("http://") ||
-        trimmed.startsWith("https://") ||
-        trimmed.startsWith("/")
-      );
-    };
 
     if (productData.mainImage && !isValidImageSource(productData.mainImage)) {
       return res.status(400).json({
@@ -272,8 +268,17 @@ const getProducts = async (req, res) => {
       {
         $lookup: {
           from: "brands",
-          localField: "brand",
-          foreignField: "_id",
+          let: { brandId: "$brand" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: [{ $toString: "$_id" }, "$$brandId"],
+                },
+              },
+            },
+            { $project: { name: 1, logo: 1 } },
+          ],
           as: "brandDoc",
         },
       },

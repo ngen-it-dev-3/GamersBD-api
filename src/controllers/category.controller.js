@@ -58,6 +58,7 @@ const getCategories = async (req, res) => {
       {},
       '_id name description image parent level order slug imageAlt icon'
     )
+    .populate('parent', 'name slug image')
     .lean() // Returns plain JavaScript objects, not Mongoose documents
     .sort({ level: 1, order: 1, name: 1 })
     .maxTimeMS(5000); // 5 second timeout

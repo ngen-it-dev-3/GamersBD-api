@@ -33,6 +33,7 @@ const reviewRoutes = require("./routes/review.routes");
 const homeSettingsRoutes = require("./routes/homeSettings.routes");
 const searchRoutes = require("./routes/search.routes");
 const uploadRoutes = require("./routes/upload.routes");
+const newsletterRoutes = require("./routes/newsletter.routes");
 
 // Initialize Express application
 const app = express();
@@ -243,6 +244,7 @@ app.use("/api/home-settings", uploadLimiter, homeSettingsRoutes);
 
 // Search routes (protected)
 app.use("/api/search", searchRoutes);
+app.use("/api/newsletter", newsletterRoutes);
 
 // Test endpoint for home settings
 app.get("/api/home-settings/test", (req, res) => {
@@ -404,7 +406,7 @@ app.get("/api", (req, res) => {
         endpoints: {
           myOrders: { url: "/my-orders", method: "GET", auth: true },
           get: { url: "/:id", method: "GET", auth: true },
-          checkout: { url: "/checkout", method: "POST", auth: true },
+          checkout: { url: "/checkout", method: "POST", auth: false },
           cancel: { url: "/:id/cancel", method: "PUT", auth: true },
           list: { url: "/", method: "GET", auth: true, role: "admin,editor" },
           updateStatus: {

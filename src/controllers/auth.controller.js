@@ -232,6 +232,30 @@ const updateProfile = async (req, res) => {
     // Update full name
     if (req.body.firstName || req.body.lastName) {
       user.name = `${user.firstName} ${user.lastName}`.trim();
+    } else if (typeof req.body.name === 'string') {
+      user.name = req.body.name.trim();
+    }
+
+    if (typeof req.body.email === 'string') {
+      const email = req.body.email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please provide a valid email address',
+        });
+      }
+
+      const existingUser = await User.findOne({
+        email,
+        _id: { $ne: user._id },
+      }).select('_id');
+      if (existingUser) {
+        return res.status(409).json({
+          success: false,
+          message: 'That email address is already in use',
+        });
+      }
+      user.email = email;
     }
 
     await user.save();
