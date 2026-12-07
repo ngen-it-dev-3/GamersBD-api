@@ -3,6 +3,9 @@ const Order = require("../models/Order");
 const Cart = require("../models/Cart");
 const Product = require("../models/Product");
 const User = require("../models/User");
+const mongoose = require("mongoose");
+const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
 const emailService = require('../services/email.service');
 
 // Helper function to calculate product price
@@ -16,8 +19,10 @@ const getProductPrice = (product) => {
 // @route   POST /api/orders/checkout
 // @access  Private
 const createOrder = async (req, res) => {
+  let createdUserId;
+  let orderCreated = false;
   try {
-    const { shippingAddress, billingAddress, payment, notes } = req.body;
+    const { shippingAddress, billingAddress, payment, notes, items: requestedItems } = req.body;
 
     // Validate shipping address
     if (!shippingAddress || !shippingAddress.fullName || !shippingAddress.addressLine1 ||
@@ -34,6 +39,14 @@ const createOrder = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Payment method is required",
+      });
+    }
+
+    const paymentMethods = ["bkash", "nagad", "rocket", "credit_card", "debit_card", "cash_on_delivery"];
+    if (!paymentMethods.includes(payment.method)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid payment method",
       });
     }
 
@@ -55,22 +68,48 @@ const createOrder = async (req, res) => {
       });
     }
 
-    // Get user's cart with populated products
-    const cart = await Cart.findOne({ user: req.user._id }).populate("items.product");
+    const isAuthenticated = Boolean(req.user);
+    let cart = null;
+    let cartItems = requestedItems;
 
-    if (!cart || cart.items.length === 0) {
+    if (!Array.isArray(cartItems) && isAuthenticated) {
+      cart = await Cart.findOne({ user: req.user._id });
+      cartItems = cart?.items.map(item => ({
+        product: item.product,
+        quantity: item.quantity,
+        platform: item.platform,
+      }));
+    }
+
+    if (!Array.isArray(cartItems) || cartItems.length === 0) {
       return res.status(400).json({
         success: false,
         message: "Cart is empty",
       });
     }
 
-    // Calculate subtotal and validate stock
+    // Reprice every item on the server; never trust browser-submitted prices.
+    const productIds = [];
+    for (const item of cartItems) {
+      const productId = item?.product || item?.productId;
+      if (!item || !mongoose.isValidObjectId(productId) || !Number.isInteger(Number(item.quantity)) || Number(item.quantity) < 1) {
+        return res.status(400).json({
+          success: false,
+          message: "Cart contains an invalid product or quantity",
+        });
+      }
+      productIds.push(productId.toString());
+    }
+
+    const products = await Product.find({ _id: { $in: productIds } });
+    const productById = new Map(products.map(product => [product._id.toString(), product]));
     let subtotal = 0;
     const orderItems = [];
+    const requestedQuantities = new Map();
 
-    for (const item of cart.items) {
-      const product = item.product;
+    for (const item of cartItems) {
+      const productId = (item.product || item.productId).toString();
+      const product = productById.get(productId);
       if (!product) {
         return res.status(400).json({
           success: false,
@@ -78,7 +117,10 @@ const createOrder = async (req, res) => {
         });
       }
 
-      if (product.stock < item.quantity) {
+      const quantity = Number(item.quantity);
+      const totalRequested = (requestedQuantities.get(productId) || 0) + quantity;
+      requestedQuantities.set(productId, totalRequested);
+      if (product.stock < totalRequested) {
         return res.status(400).json({
           success: false,
           message: `Insufficient stock for ${product.name}. Available: ${product.stock}`,
@@ -86,21 +128,61 @@ const createOrder = async (req, res) => {
       }
 
       const priceAtTime = getProductPrice(product);
-      subtotal += priceAtTime * item.quantity;
+      subtotal += priceAtTime * quantity;
 
       orderItems.push({
         product: product._id,
-        quantity: item.quantity,
-        platform: item.platform || "PS5",
+        quantity,
+        platform: typeof item.platform === "string" ? item.platform : "PS5",
         priceAtTime,
       });
     }
 
-    // Calculate totals
-    const shippingCost = subtotal > 100 ? 0 : 10; // Free shipping over $100
-    const tax = subtotal * 0.1; // 10% tax
+    const shippingCost = subtotal > 10000 ? 0 : 100;
+    const tax = Math.round(subtotal * 0.1 * 100) / 100;
     const discount = 0; // You can add coupon logic here
     const total = subtotal + shippingCost + tax - discount;
+
+    let orderUser = req.user;
+    let temporaryPassword;
+    let checkoutToken;
+    if (!isAuthenticated) {
+      const name = typeof req.body.name === "string" && req.body.name.trim()
+        ? req.body.name.trim()
+        : shippingAddress.fullName.trim();
+      const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({
+          success: false,
+          message: "A valid email address and full name are required",
+        });
+      }
+
+      const existingUser = await User.findOne({ email }).select("_id");
+      if (existingUser) {
+        return res.status(409).json({
+          success: false,
+          message: "This email already has an account. Please log in before placing this order.",
+        });
+      }
+
+      temporaryPassword = crypto.randomBytes(18).toString("hex");
+      const nameParts = name.split(/\s+/);
+      orderUser = await User.create({
+        name,
+        email,
+        password: temporaryPassword,
+        firstName: nameParts[0] || "",
+        lastName: nameParts.slice(1).join(" "),
+        phone: shippingAddress.phone,
+      });
+      createdUserId = orderUser._id;
+      checkoutToken = jwt.sign(
+        { id: orderUser._id, role: orderUser.role },
+        process.env.JWT_SECRET,
+        { expiresIn: "30d" }
+      );
+    }
 
     // Generate order number
     const generateOrderNumber = () => {
@@ -115,13 +197,13 @@ const createOrder = async (req, res) => {
     const orderNumber = generateOrderNumber();
 
     // Initial status - determine based on payment method
-    const initialStatus = payment.method === "cash_on_delivery" ? "pending" : "confirmed";
+    const initialStatus = "pending";
 
     // Create status history
     const statusHistory = [{
       status: initialStatus,
       note: `Order placed with ${payment.method} payment`,
-      updatedBy: req.user._id,
+      updatedBy: orderUser._id,
       updatedAt: new Date()
     }];
 
@@ -131,18 +213,18 @@ const createOrder = async (req, res) => {
       transactionId: payment.transactionId,
       amount: total,
       currency: payment.currency || "BDT",
-      status: payment.method === "cash_on_delivery" ? "pending" : "completed",
+      status: "pending",
       mobileNumber: payment.mobileNumber,
       cardLast4: payment.cardLast4,
       cardBrand: payment.cardBrand,
       gatewayResponse: payment.gatewayResponse || {},
       requestedAt: new Date(),
-      completedAt: payment.method !== "cash_on_delivery" ? new Date() : null,
+      completedAt: null,
     };
 
     // Create order
     const order = await Order.create({
-      user: req.user._id,
+      user: orderUser._id,
       items: orderItems,
       orderNumber,
       subtotal,
@@ -157,12 +239,12 @@ const createOrder = async (req, res) => {
       status: initialStatus,
       statusHistory,
       placedAt: new Date(),
-      confirmedAt: payment.method !== "cash_on_delivery" ? new Date() : null
     });
+    orderCreated = true;
 
     // Update product stock
-    for (const item of cart.items) {
-      await Product.findByIdAndUpdate(item.product._id, {
+    for (const item of orderItems) {
+      await Product.findByIdAndUpdate(item.product, {
         $inc: {
           stock: -item.quantity,
           soldCount: item.quantity,
@@ -170,31 +252,60 @@ const createOrder = async (req, res) => {
       });
     }
 
-    // Clear cart
-    cart.items = [];
-    await cart.save();
+    if (cart) {
+      cart.items = [];
+      await cart.save();
+    }
 
     // Populate order for response
     const populatedOrder = await Order.findById(order._id)
       .populate("items.product", "name price images slug")
       .populate("user", "name email phone");
 
-    // Send order confirmation email (async, don't await)
-    try {
-      emailService.sendOrderConfirmation(populatedOrder, req.user).catch(err => {
-        console.error('Order confirmation email error:', err.message);
-      });
-    } catch (emailError) {
-      console.error('Email error:', emailError.message);
+    let credentialsEmailSent;
+    const confirmationEmail = emailService.sendOrderConfirmation(populatedOrder, populatedOrder.user);
+    confirmationEmail.catch(err => console.error("Order confirmation email error:", err.message));
+    if (temporaryPassword) {
+      const credentialsEmail = await emailService.sendCheckoutCredentials(
+        populatedOrder.user,
+        temporaryPassword
+      );
+      credentialsEmailSent = credentialsEmail.success;
+      if (!credentialsEmail.success) {
+        console.error("Checkout credentials email error:", credentialsEmail.error);
+      }
     }
 
     res.status(201).json({
       success: true,
       message: "Order created successfully",
       order: populatedOrder,
+      accountCreated: Boolean(temporaryPassword),
+      credentialsEmailSent,
+      ...(checkoutToken ? {
+        auth: {
+          token: checkoutToken,
+          user: {
+            _id: orderUser._id,
+            name: orderUser.name,
+            email: orderUser.email,
+            role: orderUser.role,
+            phone: orderUser.phone,
+          },
+        },
+      } : {}),
     });
   } catch (error) {
     console.error("Order creation error:", error);
+    if (createdUserId && !orderCreated) {
+      await User.findByIdAndDelete(createdUserId);
+    }
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "This email already has an account. Please log in before placing this order.",
+      });
+    }
     res.status(500).json({
       success: false,
       message: error.message,
@@ -428,6 +539,43 @@ const getOrderTracking = async (req, res) => {
 // ============================================
 // ADMIN/EDITOR CONTROLLERS
 // ============================================
+
+const trackOrderByNumber = async (req, res) => {
+  try {
+    const orderNumber = typeof req.query.orderNumber === "string"
+      ? req.query.orderNumber.trim().toUpperCase()
+      : "";
+    const email = typeof req.query.email === "string"
+      ? req.query.email.trim().toLowerCase()
+      : "";
+
+    if (!orderNumber || !email) {
+      return res.status(400).json({
+        success: false,
+        message: "Order number and email are required",
+      });
+    }
+
+    const order = await Order.findOne({ orderNumber })
+      .populate("user", "name email phone")
+      .populate("items.product", "name price images");
+
+    if (!order || order.user?.email?.toLowerCase() !== email) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found. Please check your order number and email.",
+      });
+    }
+
+    return res.json({ success: true, order });
+  } catch (error) {
+    console.error("Track order by number error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Could not retrieve order status",
+    });
+  }
+};
 
 // @desc    Get all orders (admin/editor only)
 // @route   GET /api/orders
@@ -870,6 +1018,7 @@ module.exports = {
   cancelOrder,
   getPaymentDetails,
   getOrderTracking,
+  trackOrderByNumber,
 
   // Admin/Editor functions
   getAllOrders,

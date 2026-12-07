@@ -141,32 +141,21 @@ const orderSchema = new mongoose.Schema({
 });
 
 // ✅ FIXED: Proper pre-save middleware with async/await and next()
-orderSchema.pre('save', async function(next) {
-  try {
-    // Only generate order number if it doesn't exist
-    if (!this.orderNumber) {
-      const date = new Date();
-      const year = date.getFullYear().toString().slice(-2);
-      const month = (date.getMonth() + 1).toString().padStart(2, '0');
-      const day = date.getDate().toString().padStart(2, '0');
-      
-      // Count orders created today
-      const startOfDay = new Date(date);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(date);
-      endOfDay.setHours(23, 59, 59, 999);
-      
-      const Order = mongoose.model('Order');
-      const count = await Order.countDocuments({
-        createdAt: { $gte: startOfDay, $lte: endOfDay }
-      });
-      
-      // Generate order number: ORD-YYMMDD-XXXX
-      this.orderNumber = `ORD-${year}${month}${day}-${(count + 1).toString().padStart(4, '0')}`;
-    }
-    // next();
-  } catch (error) {
-    next(error);
+orderSchema.pre('save', async function() {
+  if (!this.orderNumber) {
+    const date = new Date();
+    const year = date.getFullYear().toString().slice(-2);
+    const month = (date.getMonth() + 1).toString().padStart(2, '0');
+    const day = date.getDate().toString().padStart(2, '0');
+    const startOfDay = new Date(date);
+    startOfDay.setHours(0, 0, 0, 0);
+    const endOfDay = new Date(date);
+    endOfDay.setHours(23, 59, 59, 999);
+    const Order = mongoose.model('Order');
+    const count = await Order.countDocuments({
+      createdAt: { $gte: startOfDay, $lte: endOfDay }
+    });
+    this.orderNumber = `ORD-${year}${month}${day}-${(count + 1).toString().padStart(4, '0')}`;
   }
 });
 

@@ -1,7 +1,7 @@
 // routes/order.routes.js
 const express = require('express');
 const router = express.Router();
-const { protect, authorize } = require('../middleware/auth.middleware');
+const { protect, optionalProtect, authorize } = require('../middleware/auth.middleware');
 const {
   createOrder,
   getMyOrders,
@@ -9,6 +9,7 @@ const {
   cancelOrder,
   getPaymentDetails,
   getOrderTracking,
+  trackOrderByNumber,
   getAllOrders,
   updateOrderStatus,
   updatePaymentStatus,
@@ -22,25 +23,24 @@ const {
   previewInvoice
 } = require('../controllers/invoice.controller');
 
-// All order routes require authentication
-router.use(protect);
-
-// User routes
-router.get('/my-orders', getMyOrders);
-router.get('/:id', getOrderById);
-router.get('/:id/payment', getPaymentDetails);
-router.get('/:id/tracking', getOrderTracking);
-router.post('/checkout', createOrder);
-router.put('/:id/cancel', cancelOrder);
+// Checkout accepts guest customers; all order-management routes stay protected.
+router.post('/checkout', optionalProtect, createOrder);
+router.get('/track', trackOrderByNumber);
 
 // Admin/Editor routes
-router.get('/', authorize('admin', 'editor'), getAllOrders);
-router.get('/stats/dashboard', authorize('admin', 'editor'), getOrderStats);
-router.put('/bulk-status', authorize('admin'), bulkUpdateOrderStatus);
-router.put('/:id/status', authorize('admin', 'editor'), updateOrderStatus);
-router.put('/:id/payment', authorize('admin', 'editor'), updatePaymentStatus);
-router.put('/:id/tracking', authorize('admin', 'editor'), addTrackingInfo);
+router.get('/stats/dashboard', protect, authorize('admin', 'editor'), getOrderStats);
+router.get('/', protect, authorize('admin', 'editor'), getAllOrders);
+router.put('/bulk-status', protect, authorize('admin'), bulkUpdateOrderStatus);
+router.put('/:id/status', protect, authorize('admin', 'editor'), updateOrderStatus);
+router.put('/:id/payment', protect, authorize('admin', 'editor'), updatePaymentStatus);
+router.put('/:id/tracking', protect, authorize('admin', 'editor'), addTrackingInfo);
 
+// User routes
+router.get('/my-orders', protect, getMyOrders);
+router.get('/:id', protect, getOrderById);
+router.get('/:id/payment', protect, getPaymentDetails);
+router.get('/:id/tracking', protect, getOrderTracking);
+router.put('/:id/cancel', protect, cancelOrder);
 router.get('/:orderId/invoice', protect, downloadInvoice);
 router.get('/:orderId/invoice/preview', protect, previewInvoice);
 

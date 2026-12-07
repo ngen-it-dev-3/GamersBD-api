@@ -6,7 +6,8 @@ const {
   addToWishlist,
   removeFromWishlist,
   clearWishlist,
-  checkWishlist
+  checkWishlist,
+  updateWishlistSettings
 } = require('../controllers/wishlist.controller');
 
 // Test route (optional, for debugging)
@@ -22,5 +23,6 @@ router.get('/check/:productId', checkWishlist);
 router.post('/add', addToWishlist);
 router.delete('/remove/:itemId', removeFromWishlist);
 router.delete('/clear', clearWishlist);
+router.put('/settings', updateWishlistSettings);
 
 module.exports = router;
