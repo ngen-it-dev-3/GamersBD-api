@@ -1,5 +1,6 @@
 const express = require("express");
 const { protect } = require("../middleware/auth.middleware");
+const { authorizePermission } = require("../middleware/rolePermissions");
 const {
   uploadImage,
   verifyImageContent,
@@ -7,12 +8,19 @@ const {
 
 const router = express.Router();
 
-router.post("/image", protect, uploadImage, verifyImageContent, (req, res) => {
-  res.status(201).json({
-    success: true,
-    message: "Image uploaded successfully",
-    data: { url: req.file.publicUrl },
-  });
-});
+router.post(
+  "/image",
+  protect,
+  authorizePermission("assets:upload"),
+  uploadImage,
+  verifyImageContent,
+  (req, res) => {
+    res.status(201).json({
+      success: true,
+      message: "Image uploaded successfully",
+      data: { url: req.file.publicUrl },
+    });
+  },
+);
 
 module.exports = router;

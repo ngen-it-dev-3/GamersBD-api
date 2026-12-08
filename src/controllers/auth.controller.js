@@ -1,4 +1,6 @@
 const User = require('../models/User');
+const Role = require('../models/Role');
+const { getRolePermissions, rolePermissions } = require('../middleware/rolePermissions');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const emailService = require('../services/email.service');
@@ -131,6 +133,7 @@ const login = async (req, res) => {
         name: user.name,
         email: user.email,
         role: user.role,
+        permissions: await getRolePermissions(user.role),
         token
       }
     });
@@ -159,7 +162,10 @@ const getProfile = async (req, res) => {
 
     res.json({
       success: true,
-      data: user
+      data: {
+        ...user.toObject(),
+        permissions: await getRolePermissions(user.role),
+      }
     });
 
   } catch (error) {
@@ -441,6 +447,91 @@ const getUsers = async (req, res) => {
   }
 };
 
+const createManagedUser = async (req, res) => {
+  try {
+    const { name, email, password, role = 'user' } = req.body;
+
+    if (
+      typeof name !== 'string' ||
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      !name.trim() ||
+      !email.trim() ||
+      !password
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name, email and password are required',
+      });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 8 characters',
+      });
+    }
+
+    if (
+      typeof role !== 'string' ||
+      (!Object.prototype.hasOwnProperty.call(rolePermissions, role) &&
+        !(await Role.exists({ slug: role, isActive: true })))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Choose a valid active role',
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (await User.exists({ email: normalizedEmail })) {
+      return res.status(409).json({
+        success: false,
+        message: 'A user with this email already exists',
+      });
+    }
+
+    const nameParts = name.trim().split(/\s+/);
+    const user = await User.create({
+      name: name.trim(),
+      email: normalizedEmail,
+      password,
+      role,
+      firstName: nameParts[0] || '',
+      lastName: nameParts.slice(1).join(' '),
+      ...(typeof req.body.phone === 'string' && req.body.phone.trim()
+        ? { phone: req.body.phone.trim() }
+        : {}),
+    });
+
+    const data = user.toObject();
+    delete data.password;
+    return res.status(201).json({
+      success: true,
+      message: 'User created successfully',
+      data,
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'A user with this email already exists',
+      });
+    }
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    console.error('Create managed user error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to create user',
+    });
+  }
+};
+
 /* =========================
    GET USER BY ID (ADMIN)
 ========================= */
@@ -478,6 +569,18 @@ const updateUser = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'User not found'
+      });
+    }
+
+    if (
+      req.body.role !== undefined &&
+      (typeof req.body.role !== 'string' ||
+        (!Object.prototype.hasOwnProperty.call(rolePermissions, req.body.role) &&
+          !(await Role.exists({ slug: req.body.role, isActive: true }))))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Choose a valid active role',
       });
     }
     
@@ -556,6 +659,7 @@ module.exports = {
   forgotPassword,
   resetPassword,
   getUsers,
+  createManagedUser,
   getUserById,
   updateUser,
   deleteUser

@@ -6,6 +6,10 @@ const cartItemSchema = new mongoose.Schema({
     ref: 'Product',
     required: true
   },
+  variantId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
   quantity: {
     type: Number,
     required: true,
@@ -45,7 +49,22 @@ const cartSchema = new mongoose.Schema({
 // Virtual for subtotal
 cartSchema.virtual('subtotal').get(function() {
   return this.items.reduce((total, item) => {
-    return total + (item.product?.price || 0) * item.quantity;
+    const product = item.product;
+    if (!product || typeof product !== "object") return total;
+
+    const variant = item.variantId && product.variants?.id(item.variantId);
+    const basePrice = Number(variant?.price ?? product.price) || 0;
+    const discountPrice =
+      variant?.discountPrice != null
+        ? Number(variant.discountPrice)
+        : variant?.price == null
+          ? Number(product.discountPrice)
+          : 0;
+    const price =
+      discountPrice > 0 && discountPrice < basePrice
+        ? discountPrice
+        : basePrice;
+    return total + price * item.quantity;
   }, 0);
 });
 

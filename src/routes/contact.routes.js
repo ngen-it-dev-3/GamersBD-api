@@ -10,7 +10,8 @@ const {
   bulkDeleteContacts,
   getContactStats,
 } = require("../controllers/contact.controller");
-const { protect, authorize } = require("../middleware/auth.middleware");
+const { protect } = require("../middleware/auth.middleware");
+const { authorizePermission } = require("../middleware/rolePermissions");
 
 // ============= PUBLIC ROUTES =============
 // Create new contact message (Public)
@@ -18,24 +19,24 @@ router.post("/", createContact);
 
 // ============= PROTECTED ROUTES (ADMIN ONLY) =============
 // Get all contacts with filters
-router.get("/", protect, authorize("admin"), getAllContacts);
+router.get("/", protect, authorizePermission("contacts:manage"), getAllContacts);
 
 // Get contact statistics
-router.get("/stats", protect, authorize("admin"), getContactStats);
+router.get("/stats", protect, authorizePermission("contacts:manage"), getContactStats);
 
 // Bulk delete contacts
-router.delete("/bulk", protect, authorize("admin"), bulkDeleteContacts);
+router.delete("/bulk", protect, authorizePermission("contacts:manage"), bulkDeleteContacts);
 
 // Get single contact
-router.get("/:id", protect, authorize("admin"), getContactById);
+router.get("/:id", protect, authorizePermission("contacts:manage"), getContactById);
 
 // Update contact status
-router.patch("/:id/status", protect, authorize("admin"), updateContactStatus);
+router.patch("/:id/status", protect, authorizePermission("contacts:manage"), updateContactStatus);
 
 // Reply to contact
-router.post("/:id/reply", protect, authorize("admin"), replyToContact);
+router.post("/:id/reply", protect, authorizePermission("contacts:manage"), replyToContact);
 
 // Delete contact
-router.delete("/:id", protect, authorize("admin"), deleteContact);
+router.delete("/:id", protect, authorizePermission("contacts:manage"), deleteContact);
 
 module.exports = router;

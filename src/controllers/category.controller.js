@@ -1,5 +1,6 @@
 // controllers/category.controller.js
 const Category = require("../models/Category");
+const Product = require("../models/Product");
 const NodeCache = require('node-cache');
 
 // Initialize cache with 5 minutes TTL
@@ -22,11 +23,132 @@ const processImageSource = (imageSource, legacyValue) => {
     throw new Error('Upload image files using multipart/form-data');
   }
 
-  if (/^https?:\/\//.test(imageSource) || imageSource.startsWith('/uploads/') || imageSource.startsWith('/upload/')) {
+  const isCategoryLandingArtwork =
+    imageSource.startsWith("/images/category-landings/") &&
+    !imageSource.split("/").includes("..");
+  if (
+    /^https?:\/\//.test(imageSource) ||
+    imageSource.startsWith('/uploads/') ||
+    imageSource.startsWith('/upload/') ||
+    isCategoryLandingArtwork
+  ) {
     return imageSource;
   }
 
   throw new Error('Invalid image source');
+};
+
+const landingSectionTypes = new Set([
+  "trending",
+  "subcategories",
+  "catalog",
+  "collections",
+  "top-rated",
+  "guide",
+  "value-props",
+  "product-strip",
+  "category-grid",
+  "editorial",
+  "text",
+]);
+const coreLandingSectionTypes = new Map([
+  ["trending", "trending"],
+  ["subcategories", "subcategories"],
+  ["catalog", "catalog"],
+  ["collections", "collections"],
+  ["top-rated", "top-rated"],
+  ["guide", "guide"],
+  ["value-props", "value-props"],
+]);
+
+const normalizeLandingSections = (sections, existingSections = []) => {
+  if (!Array.isArray(sections) || sections.length > 20) {
+    return { error: "Landing pages can contain between 0 and 20 sections." };
+  }
+  const existingById = new Map(existingSections.map((section) => [section.id, section]));
+  const ids = new Set();
+  const normalized = [];
+
+  for (const [index, section] of sections.entries()) {
+    if (!section || typeof section !== "object" || Array.isArray(section)) {
+      return { error: `Landing section ${index + 1} must be an object.` };
+    }
+    const id = typeof section.id === "string" ? section.id.trim() : "";
+    if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || ids.has(id)) {
+      return { error: `Landing section ${index + 1} needs a unique valid ID.` };
+    }
+    if (!landingSectionTypes.has(section.type)) {
+      return { error: `Landing section ${id} has an unsupported type.` };
+    }
+    const coreType = coreLandingSectionTypes.get(id);
+    if (
+      (coreType && section.type !== coreType) ||
+      (!coreType && [...coreLandingSectionTypes.values()].includes(section.type))
+    ) {
+      return { error: `Landing section ${id} has an unsupported type for its ID.` };
+    }
+    ids.add(id);
+
+    const order = Number(section.order ?? index + 1);
+    const productLimit = Number(section.productLimit ?? 4);
+    if (!Number.isInteger(order) || order < 0 || order > 1000) {
+      return { error: `Landing section ${id} has an invalid display order.` };
+    }
+    if (!Number.isInteger(productLimit) || productLimit < 0 || productLimit > 24) {
+      return { error: `Landing section ${id} product limit must be between 0 and 24.` };
+    }
+    if (section.enabled !== undefined && typeof section.enabled !== "boolean") {
+      return { error: `Landing section ${id} enabled must be a boolean.` };
+    }
+
+    const textFields = {
+      eyebrow: 80,
+      title: 160,
+      description: 1000,
+      buttonText: 80,
+      buttonUrl: 2048,
+    };
+    const normalizedSection = {
+      id,
+      type: section.type,
+      enabled: section.enabled !== false,
+      order,
+      productLimit,
+    };
+    for (const [field, maxLength] of Object.entries(textFields)) {
+      const value = section[field] == null ? "" : section[field];
+      if (typeof value !== "string" || value.length > maxLength) {
+        return { error: `Landing section ${id} ${field} must be text up to ${maxLength} characters.` };
+      }
+      normalizedSection[field] = value.trim();
+    }
+
+    const image = section.image == null ? "" : section.image;
+    if (typeof image !== "string" || image.length > 2048) {
+      return { error: `Landing section ${id} image must be a URL up to 2048 characters.` };
+    }
+    try {
+      normalizedSection.image = image
+        ? processImageSource(image, existingById.get(id)?.image)
+        : "";
+    } catch (error) {
+      return { error: `Landing section ${id}: ${error.message}` };
+    }
+
+    const buttonUrl = normalizedSection.buttonUrl;
+    if (
+      buttonUrl &&
+      !buttonUrl.startsWith("/") &&
+      !/^https:\/\/[^/]+/i.test(buttonUrl)
+    ) {
+      return { error: `Landing section ${id} button URL must be a site path or HTTPS URL.` };
+    }
+    if (buttonUrl.startsWith("//")) {
+      return { error: `Landing section ${id} button URL cannot be protocol-relative.` };
+    }
+    normalized.push(normalizedSection);
+  }
+  return { sections: normalized };
 };
 
 // Helper function to generate cache key
@@ -56,7 +178,7 @@ const getCategories = async (req, res) => {
     const categories = await Category.find(
       // { isActive: true },
       {},
-      '_id name description image parent level order slug imageAlt icon'
+      '_id name description image bannerImage parent level order slug imageAlt icon landingPage isActive featured metaTitle metaDescription'
     )
     .populate('parent', 'name slug image')
     .lean() // Returns plain JavaScript objects, not Mongoose documents
@@ -113,7 +235,7 @@ const getCategoryTree = async (req, res) => {
     const allCategories = await Category.find(
       // { isActive: true }, 
       {},
-      '_id name slug description image imageAlt icon level order parent'
+      '_id name slug description image bannerImage imageAlt icon level order parent landingPage'
     )
     .lean()
     .sort({ order: 1, name: 1 })
@@ -203,7 +325,7 @@ const getCategoryById = async (req, res) => {
     }
     
     const category = await Category.findById(id)
-      .select('_id name slug description image imageAlt icon parent level order isActive metaTitle metaDescription')
+      .select('_id name slug description image bannerImage imageAlt icon parent level order isActive metaTitle metaDescription landingPage')
       .lean()
       .maxTimeMS(3000);
     
@@ -482,6 +604,176 @@ const getSubcategoryBySlug = async (req, res) => {
   }
 };
 
+const getCategoryLandingPage = async (req, res) => {
+  try {
+    const query = req.query || {};
+    const requestedPage = Number(query.page ?? 1);
+    const limit = Number(query.limit ?? 24);
+    if (
+      !Number.isInteger(requestedPage) ||
+      requestedPage < 1 ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 48
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Page must be a positive integer and limit must be between 1 and 48.",
+      });
+    }
+
+    const slug = String(req.params.slug || "").toLowerCase();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid category slug",
+      });
+    }
+
+    const slugAliases = {
+      "kids-zone": ["kids-zone", "kids", "kid-zone"],
+    };
+    const acceptedSlugs = slugAliases[slug] || [slug];
+    const categories = await Category.find({ isActive: true })
+      .select(
+        "_id name slug description image imageAlt bannerImage parent level order landingPage isActive",
+      )
+      .lean()
+      .sort({ order: 1, name: 1 })
+      .maxTimeMS(5000);
+
+    const rootCategory = categories.find(
+      (category) =>
+        !category.parent && acceptedSlugs.includes(category.slug),
+    );
+    if (!rootCategory) {
+      return res.status(404).json({
+        success: false,
+        message: "Active top-level category not found",
+      });
+    }
+
+    const categoryId = (category) =>
+      String(category?._id || category || "");
+    const childrenByParent = new Map();
+    for (const category of categories) {
+      const parentId = categoryId(category.parent);
+      if (!parentId) continue;
+      const siblings = childrenByParent.get(parentId) || [];
+      siblings.push(category);
+      childrenByParent.set(parentId, siblings);
+    }
+
+    const descendants = [];
+    const visited = new Set([categoryId(rootCategory)]);
+    const collectChildren = (parent) => {
+      for (const child of childrenByParent.get(categoryId(parent)) || []) {
+        const childId = categoryId(child);
+        if (visited.has(childId)) continue;
+        visited.add(childId);
+        descendants.push(child);
+        collectChildren(child);
+      }
+    };
+    collectChildren(rootCategory);
+
+    const categoryIds = [rootCategory, ...descendants].map(categoryId);
+    const productFilter = {
+      category: { $in: categoryIds },
+      isActive: true,
+    };
+    const totalProducts = await Product.countDocuments(productFilter);
+    const totalPages = Math.max(1, Math.ceil(totalProducts / limit));
+    const page = Math.min(requestedPage, totalPages);
+    const products = await Product.find(productFilter)
+      .select(
+        "_id name slug description shortDescription price discountPrice images mainImage rating stock availability category tags ageRange platform genre type isFeatured offerBadge offerType createdAt",
+      )
+      .populate("category", "_id name slug parent")
+      .sort({ isFeatured: -1, createdAt: -1, _id: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean()
+      .maxTimeMS(5000);
+
+    const categoriesById = new Map(
+      [rootCategory, ...descendants].map((category) => [
+        categoryId(category),
+        category,
+      ]),
+    );
+    const productsWithCategoryPath = products.map((product) => {
+      const category = product.category;
+      const categoryPath = [];
+      let current = categoriesById.get(categoryId(category));
+      while (current && !categoryPath.includes(categoryId(current))) {
+        categoryPath.unshift(categoryId(current));
+        current = categoriesById.get(categoryId(current.parent));
+      }
+
+      const price =
+        product.discountPrice > 0 && product.discountPrice < product.price
+          ? product.discountPrice
+          : product.price;
+
+      return {
+        ...product,
+        price,
+        compareAtPrice: price < product.price ? product.price : undefined,
+        categoryName: category?.name || "",
+        categoryPath,
+      };
+    });
+
+    const directSubcategories = childrenByParent.get(categoryId(rootCategory)) || [];
+    const collectBranchIds = (root) => {
+      const branchIds = [];
+      const branchVisited = new Set();
+      const visit = (category) => {
+        const id = categoryId(category);
+        if (branchVisited.has(id)) return;
+        branchVisited.add(id);
+        branchIds.push(id);
+        for (const child of childrenByParent.get(id) || []) visit(child);
+      };
+      visit(root);
+      return branchIds;
+    };
+    const subcategories = await Promise.all(
+      directSubcategories.map(async (subcategory) => ({
+        ...subcategory,
+        productCount: await Product.countDocuments({
+          category: { $in: collectBranchIds(subcategory) },
+          isActive: true,
+        }),
+      })),
+    );
+
+    res.set("Cache-Control", "no-store");
+    return res.status(200).json({
+      success: true,
+      data: {
+        category: rootCategory,
+        subcategories,
+        products: productsWithCategoryPath,
+        productCount: totalProducts,
+        pagination: {
+          page,
+          limit,
+          total: totalProducts,
+          pages: totalPages,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("Get category landing page error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch category landing page",
+    });
+  }
+};
+
 // OPTIMIZED: Get products by category
 const getProductsByCategory = async (req, res) => {
   try {
@@ -643,6 +935,7 @@ const updateCategory = async (req, res) => {
       order,
       featured,
       isActive,
+      landingPage,
     } = req.body;
     
     const updateData = {
@@ -651,6 +944,49 @@ const updateCategory = async (req, res) => {
       metaTitle: metaTitle || "",
       metaDescription: metaDescription || "",
     };
+
+    if (landingPage !== undefined) {
+      if (!landingPage || typeof landingPage !== "object" || Array.isArray(landingPage)) {
+        return res.status(400).json({
+          success: false,
+          message: "Landing page content must be an object",
+        });
+      }
+
+      const allowedLandingFields = [
+        "eyebrow",
+        "title",
+        "highlight",
+        "description",
+        "heroNote",
+        "guideEyebrow",
+        "guideTitle",
+        "guideDescription",
+        "themeColor",
+      ];
+      if (landingPage.themeColor !== undefined) {
+        const themeColor =
+          typeof landingPage.themeColor === "string"
+            ? landingPage.themeColor.trim()
+            : null;
+        if (themeColor === null || (themeColor && !/^#[0-9a-f]{6}$/i.test(themeColor))) {
+          return res.status(400).json({
+            success: false,
+            message: "Landing page theme color must be a six-digit hex color.",
+          });
+        }
+        landingPage.themeColor = themeColor;
+      }
+      updateData.landingPage = Object.fromEntries(
+        allowedLandingFields
+          .filter((field) => landingPage[field] !== undefined)
+          .map((field) => [field, String(landingPage[field]).trim()]),
+      );
+      if (landingPage.sections !== undefined) {
+        updateData.landingPage.sections = landingPage.sections;
+        updateData.landingPage.sectionsConfigured = true;
+      }
+    }
     
     const existingCategory = await Category.findById(req.params.id).lean();
     if (!existingCategory) {
@@ -658,6 +994,26 @@ const updateCategory = async (req, res) => {
         success: false,
         message: "Category not found",
       });
+    }
+
+    if (updateData.landingPage) {
+      if (updateData.landingPage.sections !== undefined) {
+        const normalized = normalizeLandingSections(
+          updateData.landingPage.sections,
+          existingCategory.landingPage?.sections || [],
+        );
+        if (normalized.error) {
+          return res.status(400).json({
+            success: false,
+            message: normalized.error,
+          });
+        }
+        updateData.landingPage.sections = normalized.sections;
+      }
+      updateData.landingPage = {
+        ...(existingCategory.landingPage || {}),
+        ...updateData.landingPage,
+      };
     }
 
     if (image !== undefined) {
@@ -827,6 +1183,7 @@ module.exports = {
   getCategoryBySlug,
   getSubcategories,
   getSubcategoryBySlug,
+  getCategoryLandingPage,
   getProductsByCategory,
   createCategory,
   updateCategory,

@@ -249,8 +249,26 @@ class EmailService {
   /**
    * Send email
    */
-  async sendEmail(to, subject, html, attachments = []) {
+  async sendEmail(to, subject, html, attachments = [], queueOptions = null) {
     try {
+      if (queueOptions?.queue === true) {
+        const { enqueueNotification } = require("./notification.service");
+        const result = await enqueueNotification({
+          channel: "email",
+          recipient: to,
+          category: queueOptions.category || "transactional",
+          type: queueOptions.type || "email",
+          dedupeKey: queueOptions.dedupeKey,
+          subject,
+          html,
+        });
+        return {
+          success: true,
+          queued: result.queued,
+          duplicate: result.reason === "duplicate",
+        };
+      }
+
       if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
         throw new Error('Email credentials not configured in .env file');
       }
@@ -340,7 +358,13 @@ class EmailService {
       return await this.sendEmail(
         user.email,
         `🎮 Order Confirmed #${order.orderNumber}`,
-        html
+        html,
+        [],
+        {
+          queue: true,
+          type: "order_confirmation",
+          dedupeKey: `order-confirmation:${order._id}`,
+        },
       );
     } catch (error) {
       console.error('Order confirmation email error:', error);
@@ -382,7 +406,13 @@ class EmailService {
       return await this.sendEmail(
         user.email,
         `📦 Order Update #${order.orderNumber} - ${this.getStatusText(order.status)}`,
-        html
+        html,
+        [],
+        {
+          queue: true,
+          type: "order_status_update",
+          dedupeKey: `order-status:${order._id}:${order.status}:${order.trackingNumber || ""}`,
+        },
       );
     } catch (error) {
       console.error('Order status update email error:', error);

@@ -1,0 +1,260 @@
+openapi: 3.0.3
+info:
+  title: GamersBD Checkout and After-sales API
+  version: 1.0.0
+  description: Checkout support for coupon quotes and customer return/warranty claims.
+servers:
+  - url: https://{apiHost}/api
+    variables:
+      apiHost:
+        default: gamersbd-api.onrender.com
+security:
+  - bearerAuth: []
+paths:
+  /coupons/validate:
+    post:
+      summary: Calculate a server-side coupon quote
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, items]
+              properties:
+                code:
+                  type: string
+                  minLength: 3
+                  maxLength: 32
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [product, quantity]
+                    properties:
+                      product:
+                        type: string
+                        description: MongoDB product ID
+                      quantity:
+                        type: integer
+                        minimum: 1
+      responses:
+        "200":
+          description: Server-calculated totals
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  quote:
+                    $ref: "#/components/schemas/CouponQuote"
+        "400":
+          description: Invalid, unavailable, or ineligible coupon
+        "409":
+          description: Insufficient stock
+  /after-sales/orders/{orderId}/requests:
+    post:
+      summary: Submit a return or warranty request for a delivered order
+      parameters:
+        - $ref: "#/components/parameters/orderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AfterSalesRequestInput"
+      responses:
+        "201":
+          description: Request submitted for staff review
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  request:
+                    $ref: "#/components/schemas/AfterSalesRequest"
+        "400":
+          description: Invalid request or ineligible product
+        "403":
+          description: Order does not belong to the authenticated customer
+        "409":
+          description: Order is not delivered or has an active duplicate request
+  /after-sales/admin:
+    get:
+      summary: List return and warranty requests
+      description: Requires an admin or editor JWT.
+      responses:
+        "200":
+          description: Requests with customer and order summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  count:
+                    type: integer
+                  requests:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AfterSalesRequest"
+        "401":
+          description: Authentication required
+        "403":
+          description: Admin/editor role required
+  /after-sales/admin/{orderId}/{requestId}:
+    patch:
+      summary: Advance an after-sales request through staff review
+      description: Requires an admin or editor JWT. Refund initiation must be recorded 3–7 business days after approval, and is recorded for audit only; no payment provider is invoked.
+      parameters:
+        - $ref: "#/components/parameters/orderId"
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum:
+                    - approve
+                    - reject
+                    - receive
+                    - start_repair
+                    - repair_complete
+                    - approve_replacement
+                    - replacement_sent
+                    - replacement_unavailable
+                    - approve_refund
+                    - refund_initiated
+                    - complete
+                note:
+                  type: string
+                  maxLength: 1000
+                refundMethod:
+                  type: string
+                  enum: [original_payment, bkash, nagad, rocket, bank_transfer, store_credit, wallet]
+                refundReference:
+                  type: string
+                  maxLength: 120
+      responses:
+        "200":
+          description: Request state updated
+        "400":
+          description: Invalid refund method or missing decision note
+        "401":
+          description: Authentication required
+        "403":
+          description: Admin/editor role required
+        "409":
+          description: Action is not valid for the current request state
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    orderId:
+      name: orderId
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    CouponQuote:
+      type: object
+      required: [code, subtotal, shippingCost, tax, discount, total]
+      properties:
+        code:
+          type: string
+        subtotal:
+          type: number
+        shippingCost:
+          type: number
+        tax:
+          type: number
+        discount:
+          type: number
+        total:
+          type: number
+    AfterSalesRequestInput:
+      type: object
+      required: [type, reason, items, details]
+      properties:
+        type:
+          type: string
+          enum: [return, warranty]
+        reason:
+          type: string
+          enum: [changed_mind, damaged_on_delivery, wrong_item, warranty_defect]
+        warrantyIssue:
+          type: string
+          enum: [manufacturing_defect, physical_damage, misuse, unauthorized_repair]
+          description: Warranty requests require this field; excluded conditions are rejected.
+        items:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            required: [product, quantity]
+            properties:
+              product:
+                type: string
+              quantity:
+                type: integer
+                minimum: 1
+        details:
+          type: string
+          minLength: 10
+          maxLength: 2000
+        unusedOriginalPackaging:
+          type: boolean
+        productOpened:
+          type: boolean
+        evidenceUrls:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            format: uri
+            pattern: "^https://"
+    AfterSalesRequest:
+      type: object
+      description: Request fields include status, reason, item quantities, customer details, and staff event history.
+      properties:
+        _id:
+          type: string
+        type:
+          type: string
+          enum: [return, warranty]
+        reason:
+          type: string
+        status:
+          type: string
+        details:
+          type: string
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              nameAtRequest:
+                type: string
+              quantity:
+                type: integer

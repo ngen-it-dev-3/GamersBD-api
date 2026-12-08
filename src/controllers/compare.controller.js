@@ -198,7 +198,6 @@ const getComparisonTable = async (req, res) => {
         path: 'items.product',
         populate: [
           { path: 'category', select: 'name' },
-          { path: 'brand', select: 'name' }
         ]
       });
 
@@ -242,7 +241,7 @@ const getComparisonTable = async (req, res) => {
           rating: p.rating,
           stock: p.stock,
           category: p.category?.name,
-          brand: p.brand?.name,
+          brand: typeof p.brand === "string" ? p.brand : p.brand?.name || "",
           platform: p.platform,
           releaseDate: p.releaseDate
         })),

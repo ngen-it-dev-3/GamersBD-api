@@ -3,10 +3,12 @@ const express = require('express');
 const router = express.Router();
 const Category = require('../models/Category'); // ← ADD THIS LINE
 const { protect, authorize } = require('../middleware/auth.middleware');
+const { authorizePermission } = require('../middleware/rolePermissions');
 const {
   getCategories,
   getCategoryById,
   getCategoryBySlug,
+  getCategoryLandingPage,
   createCategory,
   updateCategory,
   deleteCategory,
@@ -30,15 +32,16 @@ router.get('/', cacheMiddleware(300), getCategories);
 router.get('/tree', cacheMiddleware(600), getCategoryTree);
 router.get('/slug/:slug', cacheMiddleware(300), getCategoryBySlug);
 router.get('/slug/:categorySlug/:subcategorySlug', cacheMiddleware(300), getSubcategoryBySlug);
+router.get('/landing/:slug', getCategoryLandingPage);
 router.get('/:id/subcategories', cacheMiddleware(300), getSubcategories);
 router.get('/:id/products', cacheMiddleware(120), getProductsByCategory);
 router.get('/:id', cacheMiddleware(300), getCategoryById);
 
 // Admin routes (no cache)
-router.post('/', protect, authorize('admin'), createCategory);
-router.put('/:id', protect, authorize('admin'), updateCategory);
-router.delete('/:id', protect, authorize('admin'), deleteCategory);
-router.post('/clear-cache', protect, authorize('admin'), clearCategoryCache);
+router.post('/', protect, authorizePermission('catalog:manage'), createCategory);
+router.put('/:id', protect, authorizePermission('catalog:manage'), updateCategory);
+router.delete('/:id', protect, authorizePermission('catalog:manage'), deleteCategory);
+router.post('/clear-cache', protect, authorizePermission('catalog:manage'), clearCategoryCache);
 
 // Debug route - Add this at the end
 router.get('/debug/all', protect, authorize('admin'), async (req, res) => {

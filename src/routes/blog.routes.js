@@ -13,7 +13,8 @@ const {
   getBlogsByCategory,
   getBlogStats,
 } = require("../controllers/blog.controller");
-const { protect, authorize } = require("../middleware/auth.middleware");
+const { protect } = require("../middleware/auth.middleware");
+const { authorizePermission } = require("../middleware/rolePermissions");
 
 // ============= PUBLIC ROUTES =============
 
@@ -36,9 +37,9 @@ router.get("/:identifier", getBlogByIdentifier);
 router.get("/:id/comments", getComments);
 
 // Blog management is admin-only.
-router.post("/", protect, authorize("admin"), createBlog);
-router.put("/:id", protect, authorize("admin"), updateBlog);
-router.delete("/:id", protect, authorize("admin"), deleteBlog);
+router.post("/", protect, authorizePermission("marketing:manage"), createBlog);
+router.put("/:id", protect, authorizePermission("marketing:manage"), updateBlog);
+router.delete("/:id", protect, authorizePermission("marketing:manage"), deleteBlog);
 
 // Like blog
 router.post("/:id/like", toggleLike);
