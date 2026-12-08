@@ -8,9 +8,9 @@ info:
     Request and response shapes for shared CRUD routes use the documented
     resource schemas and the API's success/error envelope.
 servers:
-  - url: http://localhost:5000/api
+  - url: https://gamersbd-api.onrender.com/api
     description: Hosted API (configure the actual public API origin per environment)
-  - url: http://localhost:5000/api
+  - url: https://gamersbd-api.onrender.com/api
     description: Local development
 security:
   - bearerAuth: []

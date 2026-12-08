@@ -159,7 +159,7 @@ const enqueueNotification = async ({
 };
 
 const getPublicApiUrl = () =>
-  (process.env.API_PUBLIC_URL || process.env.BACKEND_URL || "http://localhost:5000")
+  (process.env.API_PUBLIC_URL || process.env.BACKEND_URL || "https://gamersbd-api.onrender.com")
     .replace(/\/+$/, "");
 
 const releasePromotionalSlot = async (notificationId, dateKey) => {
