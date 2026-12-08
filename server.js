@@ -2,6 +2,11 @@ require("dotenv").config();
 const mongoose = require("mongoose");
 const app = require("./src/app");
 const os = require("os");
+const { reconcileExpiredBkashOrders } = require("./src/controllers/bkash.controller");
+const {
+  ensureNotificationIndexes,
+  processNotificationQueue,
+} = require("./src/services/notification.service");
 
 // =========================
 // 📋 CONFIGURATION
@@ -36,6 +41,8 @@ console.log(`
 // 🛡️ GRACEFUL SHUTDOWN
 // =========================
 let server = null;
+let bkashReservationTimer = null;
+let notificationQueueTimer = null;
 let isShuttingDown = false;
 
 const gracefulShutdown = async (signal) => {
@@ -43,6 +50,8 @@ const gracefulShutdown = async (signal) => {
   isShuttingDown = true;
 
   console.log(`\n⚠️ Received ${signal}. Starting graceful shutdown...`);
+  if (bkashReservationTimer) clearInterval(bkashReservationTimer);
+  if (notificationQueueTimer) clearInterval(notificationQueueTimer);
 
   const forceShutdown = setTimeout(() => {
     console.error("❌ Force shutdown - connections did not close in time");
@@ -161,6 +170,26 @@ app.get("/health", (req, res) => {
 const startServer = async () => {
   try {
     await connectDB();
+    await ensureNotificationIndexes();
+
+    bkashReservationTimer = setInterval(() => {
+      reconcileExpiredBkashOrders().catch((error) =>
+        console.error("bKash reservation reconciliation failed:", error.message),
+      );
+    }, 5 * 60 * 1000);
+    bkashReservationTimer.unref();
+    reconcileExpiredBkashOrders().catch((error) =>
+      console.error("Initial bKash reservation reconciliation failed:", error.message),
+    );
+    notificationQueueTimer = setInterval(() => {
+      processNotificationQueue().catch((error) =>
+        console.error("Notification queue processing failed:", error.message),
+      );
+    }, 30 * 1000);
+    notificationQueueTimer.unref();
+    processNotificationQueue().catch((error) =>
+      console.error("Initial notification queue processing failed:", error.message),
+    );
 
     server = app.listen(PORT, () => {
       console.log(`

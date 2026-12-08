@@ -1,12 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const homeSettingsController = require('../controllers/homeSettings.controller');
-const { protect, authorize } = require('../middleware/auth.middleware');
+const { protect } = require('../middleware/auth.middleware');
+const { authorizePermission } = require('../middleware/rolePermissions');
 const rejectNewInlineImages = require('../middleware/rejectNewInlineImages.middleware');
 
 // ==================== BASIC CRUD ====================
 router.get('/', homeSettingsController.getHomeSettings);
-router.use(protect, authorize('admin'), rejectNewInlineImages);
+router.use(protect, authorizePermission('marketing:manage'), rejectNewInlineImages);
 router.post('/', homeSettingsController.createHomeSettings);
 router.put('/', homeSettingsController.updateHomeSettings);
 router.patch('/', homeSettingsController.partialUpdateHomeSettings);

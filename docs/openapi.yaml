@@ -1,0 +1,3012 @@
+openapi: 3.1.0
+info:
+  title: GamersBD API
+  version: 2.1.0
+  description: |
+    OpenAPI inventory for the Express API mounted under /api. Protected routes
+    require a Bearer JWT. Role requirements are stated on each operation.
+    Request and response shapes for shared CRUD routes use the documented
+    resource schemas and the API's success/error envelope.
+servers:
+  - url: http://localhost:5000/api
+    description: Hosted API (configure the actual public API origin per environment)
+  - url: http://localhost:5000/api
+    description: Local development
+security:
+  - bearerAuth: []
+tags:
+  - name: Authentication
+  - name: Catalog
+  - name: Storefront
+  - name: Orders and payments
+  - name: Customer content
+  - name: Admin
+  - name: Privacy and notifications
+paths:
+  /health:
+    get:
+      tags: [Authentication]
+      operationId: getHealth
+      summary: Check API and database health
+      security: []
+      responses:
+        "200":
+          description: API and database are healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /auth/register:
+    post:
+      tags: [Authentication]
+      operationId: register
+      summary: Register a customer account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /auth:
+    get:
+      tags: [Authentication]
+      operationId: getAuthApiInfo
+      summary: Get the authentication API endpoint index
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /auth/test:
+    get:
+      tags: [Authentication]
+      operationId: testAuthApi
+      summary: Check authentication route availability
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /auth/login:
+    post:
+      tags: [Authentication]
+      operationId: login
+      summary: Sign in and receive a JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated user and Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/forgot-password:
+    post:
+      tags: [Authentication]
+      operationId: requestPasswordReset
+      summary: Request a password reset email
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /auth/reset-password:
+    post:
+      tags: [Authentication]
+      operationId: resetPassword
+      summary: Set a new password with a reset token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token: { type: string }
+                newPassword: { type: string, minLength: 8 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /auth/profile:
+    get:
+      tags: [Authentication]
+      operationId: getProfile
+      summary: Get the authenticated user's profile
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [Authentication]
+      operationId: updateProfile
+      summary: Update the authenticated user's profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileUpdate"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /auth/change-password:
+    put:
+      tags: [Authentication]
+      operationId: changePassword
+      summary: Change the authenticated user's password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword: { type: string, minLength: 8 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /auth/users:
+    get:
+      tags: [Admin]
+      operationId: listUsers
+      summary: List users (Admin only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /auth/users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Admin]
+      operationId: getUser
+      summary: Get a user (Admin only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Admin]
+      operationId: updateUser
+      summary: Update a user (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      tags: [Admin]
+      operationId: deleteUser
+      summary: Delete a user (Admin only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /products:
+    get:
+      tags: [Catalog]
+      operationId: listProducts
+      summary: List products with search, filters, sorting, and pagination
+      security: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 120, default: 24 }
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: category
+          schema: { type: string }
+        - in: query
+          name: sort
+          schema: { type: string }
+      responses:
+        "200":
+          description: Product page and pagination details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductListResponse"
+    post:
+      tags: [Catalog]
+      operationId: createProduct
+      summary: Create a product (Admin or Product Editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductInput"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /products/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Catalog]
+      operationId: getProduct
+      summary: Get a product by ID
+      security: []
+      responses:
+        "200":
+          description: Product with current price, stock, variants and category
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Catalog]
+      operationId: updateProduct
+      summary: Update a product (Admin or Product Editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      tags: [Catalog]
+      operationId: deleteProduct
+      summary: Delete a product (Admin or Product Editor)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /products/search:
+    get:
+      tags: [Storefront]
+      operationId: searchProducts
+      summary: Search the product catalog
+      security: []
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/{id}/related:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Storefront]
+      operationId: getRelatedProducts
+      summary: Get related products
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /categories:
+    get:
+      tags: [Catalog]
+      operationId: listCategories
+      summary: List active categories
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [Catalog]
+      operationId: createCategory
+      summary: Create a category (Admin or Product Editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategoryInput"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /categories/tree:
+    get:
+      tags: [Catalog]
+      operationId: getCategoryTree
+      summary: Get the category and subcategory tree
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /categories/slug/{slug}:
+    parameters:
+      - in: path
+        name: slug
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Catalog]
+      operationId: getCategoryBySlug
+      summary: Get a category by slug
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /categories/slug/{categorySlug}/{subcategorySlug}:
+    parameters:
+      - in: path
+        name: categorySlug
+        required: true
+        schema: { type: string }
+      - in: path
+        name: subcategorySlug
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Catalog]
+      operationId: getSubcategoryBySlug
+      summary: Get a subcategory within a parent category
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /categories/{id}/subcategories:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Catalog]
+      operationId: getSubcategories
+      summary: List a category's direct subcategories
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /categories/{id}/products:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Catalog]
+      operationId: getProductsByCategoryId
+      summary: List products assigned to a category
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /categories/clear-cache:
+    post:
+      tags: [Admin]
+      operationId: clearCategoryCache
+      summary: Clear category API cache (Admin or Product Editor)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /categories/debug/all:
+    get:
+      tags: [Admin]
+      operationId: getCategoryDebugSummary
+      summary: Get category counts and active list (Admin only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/brands/popular:
+    get:
+      tags: [Catalog]
+      operationId: getPopularProductBrands
+      summary: List popular brands represented in products
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/brands:
+    get:
+      tags: [Catalog]
+      operationId: getProductBrands
+      summary: List brands represented in products
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/brand/{brand}/details:
+    parameters:
+      - in: path
+        name: brand
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Catalog]
+      operationId: getBrandDetails
+      summary: Get a brand summary and catalog details
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/brand/{brand}:
+    parameters:
+      - in: path
+        name: brand
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Catalog]
+      operationId: getProductsByBrand
+      summary: List products by brand
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/featured:
+    get:
+      tags: [Catalog]
+      operationId: getFeaturedProducts
+      summary: List featured products
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/flash-sale:
+    get:
+      tags: [Catalog]
+      operationId: getFlashSaleProducts
+      summary: List active flash-sale products
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/offers:
+    get:
+      tags: [Catalog]
+      operationId: getProductOffers
+      summary: List product offers
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/offers/{type}:
+    parameters:
+      - in: path
+        name: type
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Catalog]
+      operationId: getProductsByOfferType
+      summary: List products for a specific offer type
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/category/{categoryId}:
+    parameters:
+      - in: path
+        name: categoryId
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Catalog]
+      operationId: getProductsByCategory
+      summary: List products for a category ID
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/latest:
+    get:
+      tags: [Catalog]
+      operationId: getLatestProducts
+      summary: List latest products
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/price-range:
+    get:
+      tags: [Catalog]
+      operationId: getProductsByPriceRange
+      summary: Filter products by minimum and maximum price
+      security: []
+      parameters:
+        - in: query
+          name: minPrice
+          schema: { type: number, minimum: 0 }
+        - in: query
+          name: maxPrice
+          schema: { type: number, minimum: 0 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /products/{id}/flash-sale:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    patch:
+      tags: [Admin]
+      operationId: updateProductFlashSale
+      summary: Update flash-sale status (Admin or Product Editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /users:
+    get:
+      tags: [Admin]
+      operationId: listManagedUsers
+      summary: List managed users (Admin only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Admin]
+      operationId: createManagedUser
+      summary: Create a staff or customer account (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /users/profile:
+    put:
+      tags: [Authentication]
+      operationId: updateCurrentUserProfile
+      summary: Update current user's profile through the user resource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileUpdate"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Admin]
+      operationId: getManagedUser
+      summary: Get a managed user (Admin only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Admin]
+      operationId: updateManagedUser
+      summary: Update a managed user (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Admin]
+      operationId: deleteManagedUser
+      summary: Delete a managed user (Admin only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /brands:
+    get:
+      tags: [Catalog]
+      operationId: listBrands
+      summary: List brands and apply supported filters
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [Admin]
+      operationId: createBrand
+      summary: Create a brand (Admin or Product Editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /brands/popular:
+    get:
+      tags: [Catalog]
+      operationId: listPopularBrands
+      summary: List popular brands
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /brands/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Catalog]
+      operationId: getBrand
+      summary: Get a brand by ID or slug
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Admin]
+      operationId: updateBrand
+      summary: Update a brand (Admin or Product Editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Admin]
+      operationId: deleteBrand
+      summary: Delete a brand (Admin or Product Editor)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /brands/{id}/toggle-status:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    patch:
+      tags: [Admin]
+      operationId: toggleBrandStatus
+      summary: Enable or disable a brand (Admin or Product Editor)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /brands/{id}/toggle-popular:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    patch:
+      tags: [Admin]
+      operationId: toggleBrandPopular
+      summary: Toggle brand featured status (Admin or Product Editor)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /brands/bulk:
+    patch:
+      tags: [Admin]
+      operationId: bulkUpdateBrands
+      summary: Apply a bulk brand update (Admin or Product Editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /brands/update-counts:
+    post:
+      tags: [Admin]
+      operationId: updateBrandProductCounts
+      summary: Recalculate brand product counts (Admin or Product Editor)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /categories/landing/{slug}:
+    parameters:
+      - in: path
+        name: slug
+        required: true
+        schema: { type: string, enum: [gaming, sports, kids-zone, fitness] }
+      - in: query
+        name: page
+        schema: { type: integer, minimum: 1, default: 1 }
+      - in: query
+        name: limit
+        schema: { type: integer, minimum: 1, maximum: 48, default: 24 }
+    get:
+      tags: [Storefront]
+      operationId: getCategoryLanding
+      summary: Load dynamic category sections, descendants and paged products
+      security: []
+      responses:
+        "200":
+          description: Category, editable landing sections and active product page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryLandingResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /categories/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Catalog]
+      operationId: getCategory
+      summary: Get a category
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Catalog]
+      operationId: updateCategory
+      summary: Update category and landing-page sections (Admin or Product Editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategoryInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      tags: [Catalog]
+      operationId: deleteCategory
+      summary: Delete a category (Admin or Product Editor)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /cart:
+    get:
+      tags: [Storefront]
+      operationId: getCart
+      summary: Get the authenticated user's cart
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Storefront]
+      operationId: clearCart
+      summary: Clear the authenticated user's cart
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /cart/test:
+    get:
+      tags: [Storefront]
+      operationId: testCartApi
+      summary: Check cart route availability
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /cart/count:
+    get:
+      tags: [Storefront]
+      operationId: getCartCount
+      summary: Get the number of items in the cart
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /cart/validate:
+    get:
+      tags: [Storefront]
+      operationId: validateCart
+      summary: Revalidate cart prices, variants, and stock
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          description: One or more cart items are unavailable
+  /cart/sync:
+    post:
+      tags: [Storefront]
+      operationId: syncGuestCart
+      summary: Merge a guest cart with the authenticated cart
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /cart/add:
+    post:
+      tags: [Storefront]
+      operationId: addCartItem
+      summary: Add a product variant to the cart
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [productId, quantity]
+              properties:
+                productId: { type: string }
+                variantId: { type: string }
+                quantity: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          description: Requested quantity exceeds available stock
+  /cart/update/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/itemId"
+    put:
+      tags: [Storefront]
+      operationId: updateCartItem
+      summary: Change cart item quantity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quantity]
+              properties:
+                quantity: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          description: Requested quantity exceeds available stock
+  /cart/clear:
+    delete:
+      tags: [Storefront]
+      operationId: clearAuthenticatedCart
+      summary: Clear the authenticated user's cart
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /cart/remove/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/itemId"
+    delete:
+      tags: [Storefront]
+      operationId: removeCartItem
+      summary: Remove a cart item
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /orders/checkout:
+    post:
+      tags: [Orders and payments]
+      operationId: checkout
+      summary: Validate totals, reserve inventory and place an order
+      security: []
+      description: |
+        Authenticated and guest checkout are supported. The server reloads
+        product prices, stock, coupon eligibility, shipping and totals. Guest
+        email addresses without accounts receive a generated password by email;
+        an existing account email must authenticate before checkout.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutRequest"
+      responses:
+        "201":
+          description: Order placed with server-calculated totals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Stock, coupon, or account conflict
+  /orders:
+    get:
+      tags: [Orders and payments]
+      operationId: listOrders
+      summary: List orders (Admin or Support)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /orders/my-orders:
+    get:
+      tags: [Orders and payments]
+      operationId: getMyOrders
+      summary: List the authenticated user's orders
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /orders/stats/dashboard:
+    get:
+      tags: [Admin]
+      operationId: getOrderDashboardStats
+      summary: Get order dashboard metrics (Admin, Marketing, or Support)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /orders/bulk-status:
+    put:
+      tags: [Admin]
+      operationId: bulkUpdateOrderStatus
+      summary: Update status for multiple orders (Admin or Support)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /orders/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Orders and payments]
+      operationId: getOrder
+      summary: Get an order owned by the caller or available to staff
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /orders/{id}/status:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    put:
+      tags: [Admin]
+      operationId: updateOrderStatus
+      summary: Update order status (Admin or Support)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /orders/{id}/payment:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Orders and payments]
+      operationId: getPaymentDetails
+      summary: Get payment details for an eligible order
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Admin]
+      operationId: updateOrderPaymentStatus
+      summary: Update payment status (Admin or Support)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /orders/{id}/tracking:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Orders and payments]
+      operationId: getOrderTracking
+      summary: Get shipping tracking details for an eligible order
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Admin]
+      operationId: addOrderTracking
+      summary: Add carrier and tracking information (Admin or Support)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /orders/{orderId}/invoice:
+    parameters:
+      - $ref: "#/components/parameters/orderId"
+    get:
+      tags: [Orders and payments]
+      operationId: downloadOrderInvoice
+      summary: Download an invoice PDF for an eligible order
+      responses:
+        "200":
+          description: PDF document
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /orders/{orderId}/invoice/preview:
+    parameters:
+      - $ref: "#/components/parameters/orderId"
+    get:
+      tags: [Orders and payments]
+      operationId: previewOrderInvoice
+      summary: Preview an order invoice PDF
+      responses:
+        "200":
+          description: PDF document
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+  /orders/track:
+    get:
+      tags: [Orders and payments]
+      operationId: trackOrder
+      summary: Track an order by number and customer verification data
+      security: []
+      parameters:
+        - in: query
+          name: orderNumber
+          schema: { type: string }
+        - in: query
+          name: email
+          schema: { type: string, format: email }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /orders/{id}/bkash:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    post:
+      tags: [Orders and payments]
+      operationId: startBkashPayment
+      summary: Start or resume bKash sandbox payment for a pending order
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /orders/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    put:
+      tags: [Orders and payments]
+      operationId: cancelOrder
+      summary: Cancel an eligible order before shipment
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          description: Order has advanced past the cancellation window
+  /orders/verify-payment:
+    post:
+      tags: [Orders and payments]
+      operationId: disabledLegacyPaymentVerification
+      summary: Disabled legacy payment verification endpoint
+      security: []
+      description: Returns 503 and does not change order state. Use the signed bKash callback.
+      responses:
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /bkash/callback:
+    get:
+      tags: [Orders and payments]
+      operationId: bkashCallback
+      summary: Verify bKash provider callback
+      security: []
+      parameters:
+        - in: query
+          name: paymentID
+          required: true
+          schema: { type: string }
+        - in: query
+          name: status
+          required: true
+          schema: { type: string }
+        - in: query
+          name: signature
+          schema: { type: string }
+      responses:
+        "200":
+          description: Provider result processed idempotently
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /coupons/validate:
+    post:
+      tags: [Orders and payments]
+      operationId: quoteCoupon
+      summary: Calculate a server-side coupon quote
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, items]
+              properties:
+                code: { type: string, minLength: 3, maxLength: 32 }
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [product, quantity]
+                    properties:
+                      product: { type: string }
+                      quantity: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Server-calculated subtotal, discount, shipping, tax and total
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CouponQuoteResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /coupons:
+    get:
+      tags: [Admin]
+      operationId: listCoupons
+      summary: List coupons (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [Admin]
+      operationId: createCoupon
+      summary: Create a coupon (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /coupons/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    put:
+      tags: [Admin]
+      operationId: updateCoupon
+      summary: Update a coupon (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /coupons/{id}/active:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    patch:
+      tags: [Admin]
+      operationId: toggleCouponActive
+      summary: Enable or disable a coupon (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /after-sales/orders/{orderId}/requests:
+    parameters:
+      - $ref: "#/components/parameters/orderId"
+    post:
+      tags: [Orders and payments]
+      operationId: createAfterSalesRequest
+      summary: Request a return or warranty review
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, reason, items]
+              properties:
+                type: { type: string, enum: [return, warranty] }
+                reason: { type: string }
+                details: { type: string }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [product, quantity]
+                    properties:
+                      product: { type: string }
+                      quantity: { type: integer, minimum: 1 }
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Request is ineligible or already active
+  /after-sales/admin:
+    get:
+      tags: [Admin]
+      operationId: listAfterSalesRequests
+      summary: List return and warranty requests (Admin or Support)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /after-sales/admin/{orderId}/{requestId}:
+    parameters:
+      - $ref: "#/components/parameters/orderId"
+      - in: path
+        name: requestId
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [Admin]
+      operationId: progressAfterSalesRequest
+      summary: Review or update a return/warranty claim (Admin or Support)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string }
+                staffNote: { type: string }
+                refundMethod: { type: string }
+                refundReference: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /wishlist:
+    get:
+      tags: [Storefront]
+      operationId: getWishlist
+      summary: Get the authenticated user's wishlist
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /wishlist/test:
+    get:
+      tags: [Storefront]
+      operationId: testWishlistApi
+      summary: Check wishlist route availability
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /wishlist/check/{productId}:
+    parameters:
+      - in: path
+        name: productId
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Storefront]
+      operationId: checkWishlist
+      summary: Check whether a product is in the caller's wishlist
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /wishlist/add:
+    post:
+      tags: [Storefront]
+      operationId: addWishlistItem
+      summary: Add a product to the authenticated user's wishlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [productId]
+              properties:
+                productId: { type: string }
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /wishlist/remove/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/itemId"
+    delete:
+      tags: [Storefront]
+      operationId: removeWishlistItem
+      summary: Remove an item from the authenticated user's wishlist
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /wishlist/clear:
+    delete:
+      tags: [Storefront]
+      operationId: clearWishlist
+      summary: Clear the authenticated user's wishlist
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /wishlist/settings:
+    put:
+      tags: [Storefront]
+      operationId: updateWishlistSettings
+      summary: Update wishlist settings for the authenticated user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /compare:
+    get:
+      tags: [Storefront]
+      operationId: getCompareList
+      summary: Get the current product comparison list
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /compare/table:
+    get:
+      tags: [Storefront]
+      operationId: getComparisonTable
+      summary: Get comparison details for selected products
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /compare/add/{productId}:
+    parameters:
+      - in: path
+        name: productId
+        required: true
+        schema: { type: string }
+    post:
+      tags: [Storefront]
+      operationId: addCompareProduct
+      summary: Add a product to comparison
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          description: Comparison already has four products
+  /compare/remove/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/itemId"
+    delete:
+      tags: [Storefront]
+      operationId: removeCompareProduct
+      summary: Remove a product from comparison
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /compare/clear:
+    delete:
+      tags: [Storefront]
+      operationId: clearComparison
+      summary: Clear the comparison list
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /compare/settings:
+    put:
+      tags: [Admin]
+      operationId: updateCompareSettings
+      summary: Update comparison settings (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /blogs:
+    get:
+      tags: [Customer content]
+      operationId: listBlogs
+      summary: List published blog posts
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [Admin]
+      operationId: createBlog
+      summary: Create a blog post (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /blogs/stats:
+    get:
+      tags: [Admin]
+      operationId: getBlogStats
+      summary: Get blog metrics
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /blogs/featured:
+    get:
+      tags: [Customer content]
+      operationId: getFeaturedBlogs
+      summary: List featured posts
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /blogs/category/{category}:
+    parameters:
+      - in: path
+        name: category
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Customer content]
+      operationId: getBlogsByCategory
+      summary: List posts by category
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /blogs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Customer content]
+      operationId: getBlog
+      summary: Get a blog post by ID or slug
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Admin]
+      operationId: updateBlog
+      summary: Update a blog post (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Admin]
+      operationId: deleteBlog
+      summary: Delete a blog post (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /blogs/{id}/like:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    post:
+      tags: [Customer content]
+      operationId: toggleBlogLike
+      summary: Like or unlike a blog post
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /blogs/{id}/comments:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Customer content]
+      operationId: listBlogComments
+      summary: List blog comments
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [Customer content]
+      operationId: createBlogComment
+      summary: Add a blog comment
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /contacts:
+    get:
+      tags: [Admin]
+      operationId: listContacts
+      summary: List customer contact requests (Admin or Support)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [Customer content]
+      operationId: createContact
+      summary: Submit a contact request
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /contacts/stats:
+    get:
+      tags: [Admin]
+      operationId: getContactStats
+      summary: Get contact request metrics (Admin or Support)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /contacts/bulk:
+    delete:
+      tags: [Admin]
+      operationId: bulkDeleteContacts
+      summary: Delete selected contact requests (Admin or Support)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /contacts/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Admin]
+      operationId: getContact
+      summary: Get a contact request (Admin or Support)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Admin]
+      operationId: deleteContact
+      summary: Delete a contact request (Admin or Support)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /contacts/{id}/status:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    patch:
+      tags: [Admin]
+      operationId: updateContactStatus
+      summary: Update contact request status (Admin or Support)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /contacts/{id}/reply:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    post:
+      tags: [Admin]
+      operationId: replyToContact
+      summary: Reply to a customer contact request (Admin or Support)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /faqs:
+    get:
+      tags: [Customer content]
+      operationId: listFaqs
+      summary: List public FAQs
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [Admin]
+      operationId: createFaq
+      summary: Create an FAQ (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /faqs/stats/admin:
+    get:
+      tags: [Admin]
+      operationId: getFaqStats
+      summary: Get FAQ metrics (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /faqs/bulk:
+    delete:
+      tags: [Admin]
+      operationId: bulkDeleteFaqs
+      summary: Delete selected FAQs (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /faqs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      tags: [Customer content]
+      operationId: getFaq
+      summary: Get a public FAQ
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Admin]
+      operationId: updateFaq
+      summary: Update an FAQ (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Admin]
+      operationId: deleteFaq
+      summary: Delete an FAQ (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /faqs/{id}/helpful:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    post:
+      tags: [Customer content]
+      operationId: markFaqHelpful
+      summary: Mark an FAQ helpful
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /reviews/product/{productId}:
+    parameters:
+      - in: path
+        name: productId
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Storefront]
+      operationId: listProductReviews
+      summary: List reviews for a product
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [Storefront]
+      operationId: createProductReview
+      summary: Submit a review for an eligible purchased product
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /reviews/{reviewId}:
+    parameters:
+      - in: path
+        name: reviewId
+        required: true
+        schema: { type: string }
+    put:
+      tags: [Storefront]
+      operationId: updateReview
+      summary: Update an owned review
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Storefront]
+      operationId: deleteReview
+      summary: Delete an owned review
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /reviews/{reviewId}/helpful:
+    parameters:
+      - in: path
+        name: reviewId
+        required: true
+        schema: { type: string }
+    post:
+      tags: [Storefront]
+      operationId: markReviewHelpful
+      summary: Mark a review helpful
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /settings:
+    get:
+      tags: [Customer content]
+      operationId: getSiteSettings
+      summary: Get public site settings and editable customer-page content
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Admin]
+      operationId: updateSiteSettings
+      summary: Update global site content and settings (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /settings/upload-logo:
+    post:
+      tags: [Admin]
+      operationId: uploadSiteLogo
+      summary: Upload the site logo (Admin only, multipart image)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image: { type: string, format: binary }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /settings/upload-favicon:
+    post:
+      tags: [Admin]
+      operationId: uploadSiteFavicon
+      summary: Upload the site favicon (Admin only, multipart image)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image: { type: string, format: binary }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /settings/maintenance:
+    patch:
+      tags: [Admin]
+      operationId: toggleMaintenance
+      summary: Enable or disable maintenance mode (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /settings/reset:
+    post:
+      tags: [Admin]
+      operationId: resetSiteSettings
+      summary: Reset site settings to defaults (Admin only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings:
+    get:
+      tags: [Customer content]
+      operationId: getHomeSettings
+      summary: Get homepage content and sections
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [Admin]
+      operationId: createHomeSettings
+      summary: Create homepage settings (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Admin]
+      operationId: replaceHomeSettings
+      summary: Replace homepage settings (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    patch:
+      tags: [Admin]
+      operationId: patchHomeSettings
+      summary: Partially update homepage settings (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/reset:
+    delete:
+      tags: [Admin]
+      operationId: resetHomeSettings
+      summary: Reset homepage content to defaults (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/slider/slides:
+    post:
+      tags: [Admin]
+      operationId: addSliderSlide
+      summary: Add a homepage slider slide (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /home-settings/slider/slides/{index}:
+    parameters:
+      - in: path
+        name: index
+        required: true
+        schema: { type: integer, minimum: 0 }
+    put:
+      tags: [Admin]
+      operationId: updateSliderSlide
+      summary: Update a slider slide by index (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Admin]
+      operationId: deleteSliderSlide
+      summary: Delete a slider slide by index (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/slider/settings:
+    put:
+      tags: [Admin]
+      operationId: updateSliderSettings
+      summary: Update slider display settings (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/hero/offers:
+    post:
+      tags: [Admin]
+      operationId: addHeroOffer
+      summary: Add a hero offer (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /home-settings/hero/offers/{index}:
+    parameters:
+      - in: path
+        name: index
+        required: true
+        schema: { type: integer, minimum: 0 }
+    put:
+      tags: [Admin]
+      operationId: updateHeroOffer
+      summary: Update a hero offer (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Admin]
+      operationId: deleteHeroOffer
+      summary: Delete a hero offer (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/partner-logos:
+    post:
+      tags: [Admin]
+      operationId: addPartnerLogo
+      summary: Add a partner logo (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Admin]
+      operationId: removePartnerLogo
+      summary: Remove a partner logo (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/promotional-section/settings:
+    put:
+      tags: [Admin]
+      operationId: updatePromotionalSectionSettings
+      summary: Update homepage promotional section (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/promotional-section/cards:
+    post:
+      tags: [Admin]
+      operationId: addPromotionalCard
+      summary: Add a promotional card (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /home-settings/promotional-section/cards/{index}:
+    parameters:
+      - in: path
+        name: index
+        required: true
+        schema: { type: integer, minimum: 0 }
+    put:
+      tags: [Admin]
+      operationId: updatePromotionalCard
+      summary: Update a promotional card (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Admin]
+      operationId: deletePromotionalCard
+      summary: Delete a promotional card (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/promotional-section-two/settings:
+    put:
+      tags: [Admin]
+      operationId: updateSecondPromotionalSectionSettings
+      summary: Update second promotional section (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/promotional-section-two/cards:
+    post:
+      tags: [Admin]
+      operationId: addSecondPromotionalCard
+      summary: Add a card to second promotional section (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /home-settings/promotional-section-two/cards/{index}:
+    parameters:
+      - in: path
+        name: index
+        required: true
+        schema: { type: integer, minimum: 0 }
+    put:
+      tags: [Admin]
+      operationId: updateSecondPromotionalCard
+      summary: Update a card in second promotional section (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      tags: [Admin]
+      operationId: deleteSecondPromotionalCard
+      summary: Delete a card in second promotional section (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/catalogue:
+    put:
+      tags: [Admin]
+      operationId: updateCatalogueSection
+      summary: Update homepage catalogue and CTA content (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/sidebar-promos:
+    post:
+      tags: [Admin]
+      operationId: addSidebarPromo
+      summary: Add a sidebar promotion (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Admin]
+      operationId: updateSidebarPromo
+      summary: Update sidebar promotions (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/sidebar-promos/{promoIndex}:
+    parameters:
+      - in: path
+        name: promoIndex
+        required: true
+        schema: { type: integer, minimum: 0 }
+    delete:
+      tags: [Admin]
+      operationId: deleteSidebarPromo
+      summary: Delete a sidebar promotion (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/offer-cards:
+    post:
+      tags: [Admin]
+      operationId: addHomeOfferCard
+      summary: Add a homepage offer card (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [Admin]
+      operationId: updateHomeOfferCard
+      summary: Update homepage offer cards (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/offer-cards/{cardIndex}:
+    parameters:
+      - in: path
+        name: cardIndex
+        required: true
+        schema: { type: integer, minimum: 0 }
+    delete:
+      tags: [Admin]
+      operationId: deleteHomeOfferCard
+      summary: Delete a homepage offer card (Admin or Marketing)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /home-settings/cta-banner:
+    put:
+      tags: [Admin]
+      operationId: updateCtaBanner
+      summary: Update homepage CTA banner (Admin or Marketing)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /uploads/image:
+    post:
+      tags: [Admin]
+      operationId: uploadImage
+      summary: Upload a supported image file (Admin or staff with assets permission)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string, format: binary }
+      responses:
+        "201":
+          description: Uploaded image public URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      url: { type: string, format: uri }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /email/send-order-confirmation:
+    post:
+      tags: [Admin]
+      operationId: sendOrderConfirmation
+      summary: Queue an order confirmation email (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /email/send-status-update:
+    post:
+      tags: [Admin]
+      operationId: sendOrderStatusEmail
+      summary: Queue an order status email (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /email/send-welcome:
+    post:
+      tags: [Admin]
+      operationId: sendWelcomeEmail
+      summary: Send a welcome email (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenericObject"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /email/test:
+    get:
+      tags: [Admin]
+      operationId: testEmailConfiguration
+      summary: Send an email configuration test (Admin only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /search/advanced:
+    get:
+      tags: [Storefront]
+      operationId: advancedSearch
+      summary: Search with advanced product filters
+      security: []
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: category
+          schema: { type: string }
+        - in: query
+          name: minPrice
+          schema: { type: number }
+        - in: query
+          name: maxPrice
+          schema: { type: number }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /search/popular:
+    get:
+      tags: [Storefront]
+      operationId: getPopularSearches
+      summary: Get popular searches
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /tracking/consent:
+    post:
+      tags: [Privacy and notifications]
+      operationId: saveTrackingConsent
+      summary: Save or withdraw anonymous browsing consent
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [browserId, consent]
+              properties:
+                browserId: { type: string, format: uuid }
+                consent: { type: boolean }
+                store: { type: string, enum: [general, gaming, sports, fitness, kids] }
+                categorySlug: { type: string }
+                pathname: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /tracking/events:
+    post:
+      tags: [Privacy and notifications]
+      operationId: recordTrackingEvent
+      summary: Record an opted-in, anonymous storefront event
+      security: []
+      description: Kids catalog events are rejected server-side. Events require a previously stored consent record.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [browserId, eventType, store]
+              properties:
+                browserId: { type: string, format: uuid }
+                eventType:
+                  type: string
+                  enum: [product_view, category_visit, compare, wishlist, cart_add, search]
+                store: { type: string, enum: [general, gaming, sports, fitness] }
+                productId: { type: string }
+                categorySlug: { type: string }
+                pathname: { type: string }
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "204":
+          description: Kids-store event ignored
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /tracking/data/{browserId}:
+    parameters:
+      - in: path
+        name: browserId
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [Privacy and notifications]
+      operationId: deleteTrackingData
+      summary: Delete anonymous tracking data for this browser ID
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /notifications/preferences:
+    get:
+      tags: [Privacy and notifications]
+      operationId: getNotificationPreferences
+      summary: Get the authenticated user's promotional channel preferences
+      responses:
+        "200":
+          description: Current opt-in status by channel
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      email: { type: boolean }
+                      push: { type: boolean }
+    put:
+      tags: [Privacy and notifications]
+      operationId: updateNotificationPreferences
+      summary: Opt in or out of email or push promotions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel, enabled]
+              properties:
+                channel: { type: string, enum: [email, push] }
+                enabled: { type: boolean }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /notifications/push-subscriptions:
+    post:
+      tags: [Privacy and notifications]
+      operationId: savePushSubscription
+      summary: Save a browser Web Push subscription for the signed-in user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subscription]
+              properties:
+                subscription:
+                  type: object
+                  required: [endpoint, keys]
+                  properties:
+                    endpoint: { type: string, format: uri }
+                    keys:
+                      type: object
+                      required: [p256dh, auth]
+                      properties:
+                        p256dh: { type: string }
+                        auth: { type: string }
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Subscription belongs to a different account
+    delete:
+      tags: [Privacy and notifications]
+      operationId: deletePushSubscription
+      summary: Remove the authenticated user's browser push subscription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint]
+              properties:
+                endpoint: { type: string, format: uri }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /notifications/unsubscribe:
+    get:
+      tags: [Privacy and notifications]
+      operationId: unsubscribeFromPromotions
+      summary: Disable promotional alerts using a signed one-click link
+      security: []
+      parameters:
+        - in: query
+          name: token
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: HTML confirmation page
+          content:
+            text/html:
+              schema: { type: string }
+        "400":
+          description: Invalid unsubscribe token
+    post:
+      tags: [Privacy and notifications]
+      operationId: unsubscribeFromPromotionsPost
+      summary: One-click unsubscribe action
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /search/suggestions:
+    get:
+      tags: [Storefront]
+      operationId: searchSuggestions
+      summary: Return live product search suggestions
+      security: []
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /search:
+    get:
+      tags: [Storefront]
+      operationId: globalSearch
+      summary: Search storefront content and products
+      security: []
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /assistant/chat:
+    post:
+      tags: [Storefront]
+      operationId: assistantChat
+      summary: Ask the shopping assistant about real catalog inventory
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string, maxLength: 2000 }
+                history:
+                  type: array
+                  maxItems: 8
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /newsletter/subscribe:
+    post:
+      tags: [Customer content]
+      operationId: subscribeNewsletter
+      summary: Subscribe an email to newsletter updates
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /:
+    get:
+      tags: [Authentication]
+      operationId: getApiIndex
+      summary: Get API service information
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /health/home-settings:
+    get:
+      tags: [Authentication]
+      operationId: getHomeSettingsHealth
+      summary: Check homepage settings database health
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "500":
+          $ref: "#/components/responses/Unavailable"
+  /home-settings/test:
+    get:
+      tags: [Admin]
+      operationId: testHomeSettingsApi
+      summary: List homepage settings API endpoint information
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /audit-logs:
+    get:
+      tags: [Admin]
+      operationId: listAuditLogs
+      summary: Review product price and stock changes (Admin only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    id:
+      in: path
+      name: id
+      required: true
+      schema: { type: string }
+    itemId:
+      in: path
+      name: itemId
+      required: true
+      schema: { type: string }
+    orderId:
+      in: path
+      name: orderId
+      required: true
+      schema: { type: string }
+  responses:
+    Success:
+      description: Request completed successfully
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SuccessResponse"
+    BadRequest:
+      description: Invalid request data or business rule
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Authentication is required or credentials are invalid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Authenticated role or resource ownership is insufficient
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: Request limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unavailable:
+      description: Required service is unavailable or not configured
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    GenericObject:
+      type: object
+      additionalProperties: true
+    SuccessResponse:
+      type: object
+      required: [success]
+      properties:
+        success: { type: boolean, const: true }
+        message: { type: string }
+        data: {}
+        count: { type: integer }
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    ErrorResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean, const: false }
+        message: { type: string }
+        errors:
+          type: array
+          items: { type: object, additionalProperties: true }
+    HealthResponse:
+      type: object
+      properties:
+        status: { type: string, enum: [healthy, unhealthy] }
+        database:
+          type: object
+          properties:
+            connected: { type: boolean }
+            status: { type: string }
+        timestamp: { type: string, format: date-time }
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        pages: { type: integer }
+    RegisterRequest:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string, minLength: 1 }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    AuthResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          properties:
+            token: { type: string }
+            user: { type: object, additionalProperties: true }
+    ProfileUpdate:
+      type: object
+      properties:
+        firstName: { type: string }
+        lastName: { type: string }
+        phone: { type: string }
+        avatar: { type: string }
+        address: { type: object, additionalProperties: true }
+        preferences: { type: object, additionalProperties: true }
+    ProductInput:
+      type: object
+      required: [name, price, category]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        price: { type: number, minimum: 0 }
+        discountPrice: { type: number, minimum: 0 }
+        category: { type: string }
+        brand: { type: string }
+        stock: { type: integer, minimum: 0 }
+        variants:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [label, stock]
+            properties:
+              label: { type: string }
+              sku: { type: string }
+              stock: { type: integer, minimum: 0 }
+              price: { type: number }
+              attributes: { type: array, items: { type: object } }
+        specifications: { type: object, additionalProperties: true }
+        videos: { type: array, items: { type: string, format: uri } }
+    ProductResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: "#/components/schemas/ProductInput" }
+    ProductListResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/ProductInput" }
+        pagination: { $ref: "#/components/schemas/Pagination" }
+    CategoryInput:
+      type: object
+      properties:
+        name: { type: string }
+        slug: { type: string }
+        parent: { type: [string, "null"] }
+        landingPage: { type: object, additionalProperties: true }
+        sections:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [id, type]
+            properties:
+              id: { type: string, maxLength: 48 }
+              type:
+                type: string
+                enum:
+                  - trending
+                  - subcategories
+                  - catalog
+                  - collections
+                  - top-rated
+                  - guide
+                  - value-props
+                  - product-strip
+                  - category-grid
+                  - editorial
+                  - text
+              enabled: { type: boolean }
+              order: { type: integer, minimum: 0 }
+              title: { type: string }
+              description: { type: string }
+              image: { type: string, format: uri }
+              buttonText: { type: string }
+              buttonUrl: { type: string }
+              productLimit: { type: integer, minimum: 0, maximum: 24 }
+    CategoryLandingResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        category: { $ref: "#/components/schemas/CategoryInput" }
+        subcategories:
+          type: array
+          items: { $ref: "#/components/schemas/CategoryInput" }
+        products:
+          type: array
+          items: { $ref: "#/components/schemas/ProductInput" }
+        pagination: { $ref: "#/components/schemas/Pagination" }
+    CheckoutRequest:
+      type: object
+      required: [items, shippingAddress, paymentMethod]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [productId, quantity]
+            properties:
+              productId: { type: string }
+              variantId: { type: string }
+              quantity: { type: integer, minimum: 1 }
+        customer:
+          type: object
+          properties:
+            name: { type: string }
+            email: { type: string, format: email }
+            phone: { type: string }
+        shippingAddress: { type: object, additionalProperties: true }
+        paymentMethod: { type: string, enum: [cod, bkash] }
+        couponCode: { type: string }
+    OrderResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        order: { type: object, additionalProperties: true }
+        total: { type: number }
+    CouponQuoteResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        quote:
+          type: object
+          properties:
+            subtotal: { type: number }
+            discount: { type: number }
+            shipping: { type: number }
+            tax: { type: number }
+            total: { type: number }

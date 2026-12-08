@@ -1,14 +1,33 @@
 const Cart = require("../models/Cart");
 const Product = require("../models/Product");
+const mongoose = require("mongoose");
+const { resolveProductSelection } = require("../services/productInventory");
 
 // Helper function to calculate cart totals
 const calculateCartTotals = (items) => {
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
+  const issues = [];
   const subtotal = items.reduce((sum, item) => {
-    const price = item.product?.discountPrice || item.product?.price || 0;
-    return sum + (price * item.quantity);
+    if (!item.product) {
+      issues.push({
+        itemId: String(item._id),
+        message: "Product is no longer available",
+      });
+      return sum;
+    }
+    try {
+      const { price } = resolveProductSelection(item.product, item.variantId);
+      return sum + price * item.quantity;
+    } catch (error) {
+      issues.push({
+        itemId: String(item._id),
+        productName: item.product.name,
+        message: error.message,
+      });
+      return sum;
+    }
   }, 0);
-  return { totalItems, subtotal };
+  return { totalItems, subtotal, issues };
 };
 
 // Helper function to populate cart items
@@ -16,7 +35,7 @@ const populateCart = async (cart) => {
   if (cart && cart.items.length > 0) {
     await cart.populate({
       path: "items.product",
-      select: "name price discountPrice images stock category slug platform description",
+      select: "name price discountPrice images mainImage stock category slug platform description variants",
     });
   }
   return cart;
@@ -39,32 +58,76 @@ const getCart = async (req, res) => {
 
     await populateCart(cart);
     
-    const { totalItems, subtotal } = calculateCartTotals(cart.items);
+    const { totalItems, subtotal, issues } = calculateCartTotals(cart.items);
 
     res.json({
       success: true,
       cart: {
         _id: cart._id,
-        items: cart.items.map(item => ({
+        items: cart.items.map(item => {
+          if (!item.product) {
+            return {
+              _id: item._id,
+              product: {
+                _id: "",
+                name: "Unavailable product",
+                price: 0,
+                finalPrice: 0,
+                images: [],
+                stock: 0,
+              },
+              quantity: item.quantity,
+              platform: item.platform,
+              variantId: item.variantId || null,
+              unavailableReason: "This product is no longer available",
+              addedAt: item.addedAt,
+            };
+          }
+          let selection;
+          let unavailableReason;
+          try {
+            selection = resolveProductSelection(item.product, item.variantId);
+          } catch (error) {
+            selection = { variant: null, price: 0, stock: 0 };
+            unavailableReason = error.message;
+          }
+          return ({
           _id: item._id,
           product: {
             _id: item.product._id,
             name: item.product.name,
-            price: item.product.price,
+            price: selection.variant?.price ?? item.product.price,
             discountPrice: item.product.discountPrice,
-            finalPrice: item.product.discountPrice || item.product.price,
+            finalPrice: selection.price,
             images: item.product.images || [],
-            stock: item.product.stock,
+            mainImage: item.product.mainImage,
+            stock: selection.stock,
             slug: item.product.slug,
             platform: item.product.platform
           },
+          variantId: item.variantId || null,
+          unavailableReason,
+          variant: selection.variant
+            ? {
+                _id: selection.variant._id,
+                label: selection.variant.label,
+                sku: selection.variant.sku,
+                attributes: selection.variant.attributes,
+                image: selection.variant.image,
+                    price: selection.variant.price,
+                    discountPrice: selection.variant.discountPrice,
+                    stock: selection.variant.stock,
+              }
+            : null,
           quantity: item.quantity,
           platform: item.platform,
           addedAt: item.addedAt
-        })),
+          });
+        }),
         totalItems,
         subtotal,
         finalTotal: subtotal,
+        issues,
         couponCode: cart.couponCode,
         discountAmount: cart.discountAmount || 0,
         createdAt: cart.createdAt,
@@ -86,9 +149,14 @@ const getCart = async (req, res) => {
 const addToCart = async (req, res) => {
 
   try {
-    const { productId, quantity = 1, platform = "PS5" } = req.body;
+    const { productId, variantId, quantity = 1, platform = "PS5" } = req.body;
+    const requestedQuantity = Number(quantity);
 
-    if (!productId) {
+    if (
+      !mongoose.isValidObjectId(productId) ||
+      !Number.isInteger(requestedQuantity) ||
+      requestedQuantity < 1
+    ) {
       return res.status(400).json({
         success: false,
         message: "Product ID is required",
@@ -104,10 +172,17 @@ const addToCart = async (req, res) => {
       });
     }
 
-    if (product.stock < quantity) {
+    let selection;
+    try {
+      selection = resolveProductSelection(product, variantId);
+    } catch (error) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+
+    if (selection.stock < requestedQuantity) {
       return res.status(400).json({
         success: false,
-        message: `Only ${product.stock} items available`,
+        message: `Only ${selection.stock} items available`,
       });
     }
 
@@ -123,17 +198,19 @@ const addToCart = async (req, res) => {
 
     // Check if product already in cart
     const existingItemIndex = cart.items.findIndex(
-      (item) => item.product.toString() === productId
+      (item) =>
+        item.product.toString() === productId &&
+        String(item.variantId || "") === String(selection.variant?._id || ""),
     );
 
     if (existingItemIndex > -1) {
       // Update quantity
-      const newQuantity = cart.items[existingItemIndex].quantity + quantity;
+      const newQuantity = cart.items[existingItemIndex].quantity + requestedQuantity;
 
-      if (product.stock < newQuantity) {
+      if (selection.stock < newQuantity) {
         return res.status(400).json({
           success: false,
-          message: `Cannot add ${quantity} more. Only ${product.stock - cart.items[existingItemIndex].quantity} available.`,
+          message: `Cannot add ${requestedQuantity} more. Only ${selection.stock - cart.items[existingItemIndex].quantity} available.`,
         });
       }
 
@@ -142,7 +219,8 @@ const addToCart = async (req, res) => {
       // Add new item
       cart.items.push({
         product: productId,
-        quantity,
+        variantId: selection.variant?._id || null,
+        quantity: requestedQuantity,
         platform,
       });
     }
@@ -181,7 +259,12 @@ const updateCartItem = async (req, res) => {
     const { itemId } = req.params;
 
 
-    if (!quantity || quantity < 1) {
+    const requestedQuantity = Number(quantity);
+    if (
+      !mongoose.isValidObjectId(productId) ||
+      !Number.isInteger(requestedQuantity) ||
+      requestedQuantity < 1
+    ) {
       return res.status(400).json({
         success: false,
         message: "Quantity must be at least 1",
@@ -216,14 +299,21 @@ const updateCartItem = async (req, res) => {
       });
     }
 
-    if (product.stock < quantity) {
+    let selection;
+    try {
+      selection = resolveProductSelection(product, cart.items[itemIndex].variantId);
+    } catch (error) {
+      return res.status(409).json({ success: false, message: error.message });
+    }
+
+    if (selection.stock < requestedQuantity) {
       return res.status(400).json({
         success: false,
-        message: `Only ${product.stock} items available`,
+        message: `Only ${selection.stock} items available`,
       });
     }
 
-    cart.items[itemIndex].quantity = quantity;
+    cart.items[itemIndex].quantity = requestedQuantity;
     await cart.save();
     await populateCart(cart);
     
@@ -383,13 +473,27 @@ const validateCart = async (req, res) => {
           issue: "Product not found",
         });
         needsUpdate = true;
-      } else if (item.product.stock < item.quantity) {
+      } else {
+        let selection;
+        try {
+          selection = resolveProductSelection(item.product, item.variantId);
+        } catch (error) {
+          issues.push({
+            itemId: item._id,
+            productId: item.product._id,
+            productName: item.product.name,
+            issue: error.message,
+          });
+          needsUpdate = true;
+          continue;
+        }
+        if (selection.stock >= item.quantity) continue;
         issues.push({
           itemId: item._id,
           productId: item.product._id,
           productName: item.product.name,
           requested: item.quantity,
-          available: item.product.stock,
+          available: selection.stock,
           issue: "Insufficient stock",
         });
         needsUpdate = true;
@@ -450,7 +554,12 @@ const syncGuestCart = async (req, res) => {
     let failedCount = 0;
 
     for (const guestItem of guestItems) {
-      const { productId, quantity, platform = "PS5" } = guestItem;
+      const { productId, variantId, quantity, platform = "PS5" } = guestItem;
+      const requestedQuantity = Number(quantity);
+      if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1) {
+        failedCount++;
+        continue;
+      }
 
       // Verify product exists and has stock
       const product = await Product.findById(productId);
@@ -460,22 +569,38 @@ const syncGuestCart = async (req, res) => {
         continue;
       }
 
+      let selection;
+      try {
+        selection = resolveProductSelection(product, variantId);
+      } catch (error) {
+        failedCount++;
+        continue;
+      }
+
       // Check if product already in cart
       const existingItemIndex = cart.items.findIndex(
-        (item) => item.product.toString() === productId
+        (item) =>
+          item.product.toString() === productId &&
+          String(item.variantId || "") === String(selection.variant?._id || ""),
       );
 
-      const safeQuantity = Math.min(quantity, product.stock);
+      if (selection.stock < requestedQuantity) {
+        failedCount++;
+        continue;
+      }
 
       if (existingItemIndex > -1) {
-        // Update quantity
-        const newQuantity = cart.items[existingItemIndex].quantity + safeQuantity;
-        cart.items[existingItemIndex].quantity = Math.min(newQuantity, product.stock);
+        const newQuantity = cart.items[existingItemIndex].quantity + requestedQuantity;
+        if (newQuantity > selection.stock) {
+          failedCount++;
+          continue;
+        }
+        cart.items[existingItemIndex].quantity = newQuantity;
       } else {
-        // Add new item
         cart.items.push({
           product: productId,
-          quantity: safeQuantity,
+          variantId: selection.variant?._id || null,
+          quantity: requestedQuantity,
           platform,
         });
       }

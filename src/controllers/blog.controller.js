@@ -200,10 +200,6 @@ const getBlogByIdentifier = async (req, res) => {
       });
     }
 
-    // Increment views
-    blog.views += 1;
-    await blog.save();
-
     // Get related blogs (same category)
     const relatedBlogs = await Blog.find({
       category: blog.category,

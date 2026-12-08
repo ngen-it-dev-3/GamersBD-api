@@ -42,12 +42,12 @@ const siteSettingSchema = new mongoose.Schema(
     },
     contactPhone: {
       type: String,
-      default: "+8801234567890",
+      default: "",
       trim: true,
     },
     contactAddress: {
       type: String,
-      default: "Dhaka, Bangladesh",
+      default: "Mahfuza Tower (5th Floor), 36 - 37, Probal Housing, Ring Road, Adabor, Mohammadpur, Dhaka 1207",
       trim: true,
     },
     
@@ -108,9 +108,15 @@ const siteSettingSchema = new mongoose.Schema(
     },
     shippingInfo: {
       type: String,
-      default: "Free shipping on orders over 5000 BDT. Delivery within 3-5 business days.",
+      default: "Delivery fees are calculated at checkout. Free delivery on orders over ৳10,000.",
       trim: true,
     },
+    contactPageContent: { type: String, default: "", maxlength: 12000 },
+    supportContent: { type: String, default: "", maxlength: 12000 },
+    returnPolicy: { type: String, default: "", maxlength: 20000 },
+    privacyPolicy: { type: String, default: "", maxlength: 20000 },
+    termsOfService: { type: String, default: "", maxlength: 20000 },
+    buyingGuideContent: { type: String, default: "", maxlength: 20000 },
     
     // Features
     maintenanceMode: {

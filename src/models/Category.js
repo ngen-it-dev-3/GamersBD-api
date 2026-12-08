@@ -1,6 +1,27 @@
 // models/Category.js
 const mongoose = require('mongoose');
 
+const landingSectionSchema = new mongoose.Schema({
+  id: { type: String, required: true, maxlength: 48 },
+  type: {
+    type: String,
+    enum: [
+      'trending', 'subcategories', 'catalog', 'collections', 'top-rated',
+      'guide', 'value-props', 'product-strip', 'category-grid', 'editorial', 'text',
+    ],
+    required: true,
+  },
+  enabled: { type: Boolean, default: true },
+  order: { type: Number, min: 0, max: 1000, default: 0 },
+  eyebrow: { type: String, maxlength: 80, default: '' },
+  title: { type: String, maxlength: 160, default: '' },
+  description: { type: String, maxlength: 1000, default: '' },
+  image: { type: String, maxlength: 2048, default: '' },
+  buttonText: { type: String, maxlength: 80, default: '' },
+  buttonUrl: { type: String, maxlength: 2048, default: '' },
+  productLimit: { type: Number, min: 0, max: 24, default: 4 },
+}, { _id: false });
+
 const categorySchema = new mongoose.Schema({
   name: {
     type: String,
@@ -53,6 +74,24 @@ const categorySchema = new mongoose.Schema({
   metaDescription: {
     type: String,
     default: '',
+  },
+  landingPage: {
+    eyebrow: { type: String, default: '', maxlength: 80 },
+    title: { type: String, default: '', maxlength: 100 },
+    highlight: { type: String, default: '', maxlength: 100 },
+    description: { type: String, default: '', maxlength: 500 },
+    heroNote: { type: String, default: '', maxlength: 160 },
+    guideEyebrow: { type: String, default: '', maxlength: 80 },
+    guideTitle: { type: String, default: '', maxlength: 160 },
+    guideDescription: { type: String, default: '', maxlength: 500 },
+    themeColor: {
+      type: String,
+      default: '',
+      maxlength: 7,
+      match: /^(?:#[0-9A-Fa-f]{6})?$/,
+    },
+    sectionsConfigured: { type: Boolean, default: false },
+    sections: { type: [landingSectionSchema], default: [] },
   },
   order: {
     type: Number,

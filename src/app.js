@@ -17,16 +17,22 @@ const authRoutes = require("./routes/auth.routes");
 const healthRoutes = require("./routes/health.routes");
 const categoryRoutes = require("./routes/category.routes");
 const userRoutes = require("./routes/user.routes");
+const roleRoutes = require("./routes/role.routes");
 const brandRoutes = require("./routes/brand.routes");
 const cartRoutes = require("./routes/cart.routes");
 const productRoutes = require("./routes/product.routes");
 const orderRoutes = require("./routes/order.routes");
+const bkashRoutes = require("./routes/bkash.routes");
+const couponRoutes = require("./routes/coupon.routes");
+const afterSalesRoutes = require("./routes/afterSales.routes");
 const wishlistRoutes = require("./routes/wishlist.routes");
 const compareRoutes = require("./routes/compare.routes");
 const emailRoutes = require("./routes/email.routes");
 const blogRoutes = require("./routes/blog.routes");
 const contactRoutes = require("./routes/contact.routes");
 const faqRoutes = require("./routes/faq.routes");
+const contentPageRoutes = require("./routes/contentPage.routes");
+const aboutPageRoutes = require("./routes/aboutPage.routes");
 const siteSettingRoutes = require("./routes/siteSetting.routes");
 const indexRoutes = require("./routes/index");
 const reviewRoutes = require("./routes/review.routes");
@@ -34,6 +40,10 @@ const homeSettingsRoutes = require("./routes/homeSettings.routes");
 const searchRoutes = require("./routes/search.routes");
 const uploadRoutes = require("./routes/upload.routes");
 const newsletterRoutes = require("./routes/newsletter.routes");
+const assistantRoutes = require("./routes/assistant.routes");
+const auditLogRoutes = require("./routes/auditLog.routes");
+const trackingRoutes = require("./routes/tracking.routes");
+const notificationRoutes = require("./routes/notification.routes");
 
 // Initialize Express application
 const app = express();
@@ -205,6 +215,7 @@ app.use("/api/categories", categoryRoutes);
 
 // User routes
 app.use("/api/users", userRoutes);
+app.use("/api/roles", roleRoutes);
 
 // Brand routes
 app.use("/api/brands", brandRoutes);
@@ -214,6 +225,9 @@ app.use("/api/cart", cartRoutes);
 
 // Order routes
 app.use("/api/orders", orderRoutes);
+app.use("/api/bkash", bkashRoutes);
+app.use("/api/coupons", couponRoutes);
+app.use("/api/after-sales", afterSalesRoutes);
 
 // Wishlist routes
 app.use("/api/wishlist", wishlistRoutes);
@@ -229,6 +243,8 @@ app.use("/api/contacts", contactRoutes);
 
 // FAQ routes
 app.use("/api/faqs", faqRoutes);
+app.use("/api/content-pages", contentPageRoutes);
+app.use("/api/about-page", aboutPageRoutes);
 
 // Site settings routes
 app.use("/api/settings", siteSettingRoutes);
@@ -245,6 +261,10 @@ app.use("/api/home-settings", uploadLimiter, homeSettingsRoutes);
 // Search routes (protected)
 app.use("/api/search", searchRoutes);
 app.use("/api/newsletter", newsletterRoutes);
+app.use("/api/assistant", assistantRoutes);
+app.use("/api/audit-logs", auditLogRoutes);
+app.use("/api/tracking", trackingRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // Test endpoint for home settings
 app.get("/api/home-settings/test", (req, res) => {

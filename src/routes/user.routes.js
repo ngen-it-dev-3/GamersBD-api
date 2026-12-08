@@ -4,6 +4,7 @@ const router = express.Router();
 const {
   updateProfile,
   getUsers,
+  createManagedUser,
   getUserById,
   updateUser,  // Make sure this is imported
   deleteUser
@@ -17,6 +18,7 @@ router.use(protect);
 router.put('/profile', updateProfile);
 
 // Admin only routes
+router.post('/', authorize('admin'), createManagedUser);
 router.get('/', authorize('admin'), getUsers);
 router.get('/:id', authorize('admin'), getUserById);
 router.put('/:id', authorize('admin'), updateUser);  // This should be here

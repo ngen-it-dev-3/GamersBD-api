@@ -1,0 +1,133 @@
+{
+  "planHash": "e3dd211b71a88d521cb9f1719a9402b0d24bf13fa1b73f86b5f566e28258a29f",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-12-08T05:19:43.2520860Z",
+  "retryCount": 0,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 0,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "server-entry-syntax",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "",
+        "durationMs": 96
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm.\r\n\r\n\u003E gamersbd-server@2.0.0 test\r\n\u003E node --test\r\n\r\nTAP version 13\r\n# Subtest: About Us provides seven original section defaults when no CMS document exists\r\nok 1 - About Us provides seven original section defaults when no CMS document exists\r\n  ---\r\n  duration_ms: 1.5162\r\n  ...\r\n# Subtest: About Us validation requires an enabled hero for publication\r\nok 2 - About Us validation requires an enabled hero for publication\r\n  ---\r\n  duration_ms: 0.899\r\n  ...\r\n# Subtest: About Us validation rejects duplicate section IDs and unsafe image URLs\r\nok 3 - About Us validation rejects duplicate section IDs and unsafe image URLs\r\n  ---\r\n  duration_ms: 0.7633\r\n  ...\r\n# Subtest: public About Us response never includes draft section content\r\nok 4 - public About Us response never includes draft section content\r\n  ---\r\n  duration_ms: 2.3222\r\n  ...\r\n# Subtest: page creation sanitizes rich HTML before persistence\r\nok 5 - page creation sanitizes rich HTML before persistence\r\n  ---\r\n  duration_ms: 5.6862\r\n  ...\r\n# Subtest: empty page content cannot be published\r\nok 6 - empty page content cannot be published\r\n  ---\r\n  duration_ms: 0.6152\r\n  ...\r\n# Subtest: admin page listing imports legacy site settings only for missing CMS pages\r\nok 7 - admin page listing imports legacy site settings only for missing CMS pages\r\n  ---\r\n  duration_ms: 2.5644\r\n  ...\r\n# Subtest: draft page content is not returned from the public endpoint\r\nok 8 - draft page content is not returned from the public endpoint\r\n  ---\r\n  duration_ms: 0.84\r\n  ...\r\n# Subtest: named public page APIs resolve to their own fixed content record\r\nok 9 - named public page APIs resolve to their own fixed content record\r\n  ---\r\n  duration_ms: 1.9366\r\n  ...\r\n# Subtest: each fixed customer page has its own public read and protected update endpoint\r\nok 10 - each fixed customer page has its own public read and protected update endpoint\r\n  ---\r\n  duration_ms: 2.1923\r\n  ...\r\n# Subtest: content sanitizer keeps formatting but removes executable markup and unsafe links\r\nok 11 - content sanitizer keeps formatting but removes executable markup and unsafe links\r\n  ---\r\n  duration_ms: 8.0354\r\n  ...\r\n# Subtest: legacy page text is safely converted to paragraphs\r\nok 12 - legacy page text is safely converted to paragraphs\r\n  ---\r\n  duration_ms: 0.449\r\n  ...\r\n# Subtest: content page slugs normalize whitespace and punctuation\r\nok 13 - content page slugs normalize whitespace and punctuation\r\n  ---\r\n  duration_ms: 0.2993\r\n  ...\r\n# bKash callback could not be verified for order ORD-TEST-3\r\n# Subtest: assistant fails closed when the server key is not configured\r\nok 14 - assistant fails closed when the server key is not configured\r\n  ---\r\n  duration_ms: 1.8443\r\n  ...\r\n# Subtest: assistant uses active catalog data and returns the server-calculated price\r\nok 15 - assistant uses active catalog data and returns the server-calculated price\r\n  ---\r\n  duration_ms: 3.2664\r\n  ...\r\n# Subtest: unverified payment callback cannot change order state\r\nok 16 - unverified payment callback cannot change order state\r\n  ---\r\n  duration_ms: 0.3456\r\n  ...\r\n# Subtest: bKash checkout uses the persisted order amount and returns the provider redirect\r\nok 17 - bKash checkout uses the persisted order amount and returns the provider redirect\r\n  ---\r\n  duration_ms: 3.7455\r\n  ...\r\n# Subtest: bKash success callback confirms only provider-verified order details\r\nok 18 - bKash success callback confirms only provider-verified order details\r\n  ---\r\n  duration_ms: 1.4326\r\n  ...\r\n# Subtest: bKash cancel callback never executes a payment or trusts verification alone\r\nok 19 - bKash cancel callback never executes a payment or trusts verification alone\r\n  ---\r\n  duration_ms: 1.5048\r\n  ...\r\n# Subtest: expired unstarted bKash reservation releases stock once\r\nok 20 - expired unstarted bKash reservation releases stock once\r\n  ---\r\n  duration_ms: 3.719\r\n  ...\r\n# Subtest: coupon discounts respect order minimum, percentage cap, and usage validity\r\nok 21 - coup\n\u2026[truncated]",
+        "durationMs": 4637,
+        "testResults": {
+          "testFramework": "unknown",
+          "runnerDetectedFrom": "none",
+          "testsTotal": 0,
+          "testsPassed": 0,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": true
+        }
+      },
+      {
+        "name": "api-health-endpoint",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": null,
+        "outputSample": "HTTP 200\n{\u0022success\u0022:true,\u0022status\u0022:\u0022healthy\u0022,\u0022timestamp\u0022:\u00222026-12-08T05:19:43.242Z\u0022,\u0022uptime\u0022:3.0363188}",
+        "durationMs": 3104
+      }
+    ],
+    "executions": [
+      {
+        "source": "server-entry-syntax",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "args": [
+          "--check",
+          "server.js"
+        ],
+        "cwd": "E:\\All Projects\\Node JS Projects\\GamersBD\\Codes\\gamersbd-server",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": null,
+        "nodeVersion": null,
+        "packageManager": null,
+        "packageManagerExecutable": null,
+        "packageManagerVersion": null,
+        "cleanup": {
+          "RootProcessId": 26128,
+          "Completed": true,
+          "ProcessesObserved": 2,
+          "ProcessesTerminated": 0,
+          "Failure": null
+        }
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "args": [
+          "test"
+        ],
+        "cwd": "E:\\All Projects\\Node JS Projects\\GamersBD\\Codes\\gamersbd-server",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "nodeVersion": "v22.13.0",
+        "packageManager": "npm",
+        "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+        "packageManagerVersion": "11.6.2",
+        "cleanup": {
+          "RootProcessId": 8840,
+          "Completed": true,
+          "ProcessesObserved": 18,
+          "ProcessesTerminated": 1,
+          "Failure": null
+        }
+      },
+      {
+        "source": "api-health-endpoint",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "args": [
+          "-e",
+          "require(\u0027./src/app\u0027).listen(51873)"
+        ],
+        "cwd": "E:\\All Projects\\Node JS Projects\\GamersBD\\Codes\\gamersbd-server",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32",
+        "nodeExecutable": null,
+        "nodeVersion": null,
+        "packageManager": null,
+        "packageManagerExecutable": null,
+        "packageManagerVersion": null,
+        "cleanup": {
+          "RootProcessId": 6368,
+          "Completed": true,
+          "ProcessesObserved": 2,
+          "ProcessesTerminated": 2,
+          "Failure": null
+        }
+      }
+    ]
+  }
+}

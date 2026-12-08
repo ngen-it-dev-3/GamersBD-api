@@ -12,7 +12,8 @@ const {
   bulkUpdateBrands,
   updateAllProductCounts,
 } = require("../controllers/brand.controller");
-const { protect, authorize } = require("../middleware/auth.middleware");
+const { protect } = require("../middleware/auth.middleware");
+const { authorizePermission } = require("../middleware/rolePermissions");
 
 // ============= PUBLIC ROUTES =============
 
@@ -26,20 +27,20 @@ router.get("/", getBrands);
 router.get("/:identifier", getBrandByIdentifier);
 
 // Brand management is admin-only.
-router.post("/", protect, authorize("admin"), createBrand);
-router.put("/:id", protect, authorize("admin"), updateBrand);
-router.delete("/:id", protect, authorize("admin"), deleteBrand);
-router.patch("/:id/toggle-status", protect, authorize("admin"), toggleBrandStatus);
-router.patch("/:id/toggle-popular", protect, authorize("admin"), togglePopularStatus);
+router.post("/", protect, authorizePermission("catalog:manage"), createBrand);
+router.put("/:id", protect, authorizePermission("catalog:manage"), updateBrand);
+router.delete("/:id", protect, authorizePermission("catalog:manage"), deleteBrand);
+router.patch("/:id/toggle-status", protect, authorizePermission("catalog:manage"), toggleBrandStatus);
+router.patch("/:id/toggle-popular", protect, authorizePermission("catalog:manage"), togglePopularStatus);
 
 // Bulk operations
-router.patch("/bulk", protect, authorize("admin"), bulkUpdateBrands);
+router.patch("/bulk", protect, authorizePermission("catalog:manage"), bulkUpdateBrands);
 
 // Update product counts for all brands
 router.post(
   "/update-counts",
   protect,
-  authorize("admin"),
+  authorizePermission("catalog:manage"),
   updateAllProductCounts,
 );
 

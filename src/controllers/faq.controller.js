@@ -144,10 +144,6 @@ const getFAQById = async (req, res) => {
       });
     }
 
-    // Increment views
-    faq.views += 1;
-    await faq.save();
-
     res.status(200).json({
       success: true,
       data: faq,

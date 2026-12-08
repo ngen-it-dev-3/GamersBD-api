@@ -1,6 +1,7 @@
 // controllers/product.controller.js
 const Product = require("../models/Product");
 const Category = require("../models/Category");
+const { recordProductAudit } = require("../services/auditLog.service");
 const NodeCache = require("node-cache");
 
 // Initialize cache with 5 minutes TTL
@@ -78,12 +79,101 @@ const isValidImageSource = (image) => {
   return source.startsWith("http://") || source.startsWith("https://") || source.startsWith("/");
 };
 
+const normalizeProductVariants = (variants, basePrice) => {
+  if (!Array.isArray(variants) || variants.length > 50) {
+    return { error: "Product variants must be an array with no more than 50 entries." };
+  }
+
+  const skus = new Set();
+  const normalized = [];
+  for (const [index, variant] of variants.entries()) {
+    if (!variant || typeof variant !== "object" || Array.isArray(variant)) {
+      return { error: `Variant ${index + 1} must be an object.` };
+    }
+
+    const label = typeof variant.label === "string" ? variant.label.trim() : "";
+    if (label.length > 100) return { error: `Variant ${index + 1} label is too long.` };
+    const rawAttributes = Array.isArray(variant.attributes) ? variant.attributes : [];
+    if (!label && rawAttributes.length === 0) {
+      return { error: `Variant ${index + 1} needs a label or at least one option.` };
+    }
+    if (rawAttributes.length > 10) {
+      return { error: `Variant ${index + 1} can have at most 10 options.` };
+    }
+
+    const attributeNames = new Set();
+    const attributes = [];
+    for (const attribute of rawAttributes) {
+      const name = typeof attribute?.name === "string" ? attribute.name.trim() : "";
+      const value = typeof attribute?.value === "string" ? attribute.value.trim() : "";
+      if (!name || !value || name.length > 40 || value.length > 80) {
+        return { error: `Variant ${index + 1} contains an invalid option.` };
+      }
+      const normalizedName = name.toLowerCase();
+      if (attributeNames.has(normalizedName)) {
+        return { error: `Variant ${index + 1} has duplicate option names.` };
+      }
+      attributeNames.add(normalizedName);
+      attributes.push({ name, value });
+    }
+
+    const sku = typeof variant.sku === "string" ? variant.sku.trim().toUpperCase() : "";
+    if (sku.length > 80 || (sku && skus.has(sku))) {
+      return { error: "Variant SKUs must be unique and no longer than 80 characters." };
+    }
+    if (sku) skus.add(sku);
+
+    const price = variant.price === "" || variant.price == null
+      ? undefined
+      : Number(variant.price);
+    const discountPrice = variant.discountPrice === "" || variant.discountPrice == null
+      ? undefined
+      : Number(variant.discountPrice);
+    const stock = Number(variant.stock);
+    const effectiveBasePrice = price ?? Number(basePrice);
+    if (
+      (price !== undefined && (!Number.isFinite(price) || price < 0)) ||
+      (discountPrice !== undefined && (!Number.isFinite(discountPrice) || discountPrice < 0)) ||
+      !Number.isInteger(stock) ||
+      stock < 0
+    ) {
+      return { error: `Variant ${index + 1} has an invalid price or stock value.` };
+    }
+    if (
+      discountPrice !== undefined &&
+      discountPrice > 0 &&
+      discountPrice >= effectiveBasePrice
+    ) {
+      return { error: `Variant ${index + 1} discount must be below its price.` };
+    }
+
+    const image = typeof variant.image === "string" ? variant.image.trim() : "";
+    if (image && !isValidImageSource(image)) {
+      return { error: `Variant ${index + 1} image URL is invalid.` };
+    }
+
+    normalized.push({
+      ...(variant._id ? { _id: variant._id } : {}),
+      label,
+      sku,
+      attributes,
+      ...(price !== undefined ? { price } : {}),
+      ...(discountPrice !== undefined ? { discountPrice } : {}),
+      stock,
+      image,
+      isActive: variant.isActive !== false,
+    });
+  }
+  return { variants: normalized };
+};
+
 // @desc    Create new product
 // @route   POST /api/products
 // @access  Private/Admin
 const createProduct = async (req, res) => {
   try {
     const productData = { ...req.body };
+    if (productData.expiresAt === "") productData.expiresAt = null;
 
     if (!productData.category) {
       return res.status(400).json({
@@ -126,6 +216,20 @@ const createProduct = async (req, res) => {
       }
     }
 
+    if (productData.variants !== undefined) {
+      const normalized = normalizeProductVariants(productData.variants, productData.price);
+      if (normalized.error) {
+        return res.status(400).json({ success: false, message: normalized.error });
+      }
+      productData.variants = normalized.variants;
+      if (productData.variants.length > 0) {
+        productData.stock = productData.variants.reduce(
+          (total, variant) => total + (variant.isActive ? variant.stock : 0),
+          0,
+        );
+      }
+    }
+
     const product = await Product.create(productData);
 
     await Category.findByIdAndUpdate(productData.category, {
@@ -133,6 +237,20 @@ const createProduct = async (req, res) => {
     }).catch((err) => console.error("Category count increment error:", err));
 
     clearProductCaches();
+
+    try {
+      await recordProductAudit({
+        actor: req.user,
+        action: "product.created",
+        after: product.toObject(),
+      });
+    } catch (auditError) {
+      console.error("Product created but audit logging failed:", auditError);
+      return res.status(503).json({
+        success: false,
+        message: "Product was created, but its audit record could not be saved",
+      });
+    }
 
     return res.status(201).json({
       success: true,
@@ -374,8 +492,18 @@ const getProductById = async (req, res) => {
     }
 
     const product = await Product.findById(id)
-      .populate("category", "name slug")
-      .populate("brand", "name logo")
+      .populate({
+        path: "category",
+        select: "name slug parent",
+        populate: {
+          path: "parent",
+          select: "name slug parent",
+          populate: {
+            path: "parent",
+            select: "name slug parent",
+          },
+        },
+      })
       .lean()
       .maxTimeMS(3000);
 
@@ -385,10 +513,6 @@ const getProductById = async (req, res) => {
         message: "Product not found",
       });
     }
-
-    Product.findByIdAndUpdate(id, { $inc: { views: 1 } }).catch((err) =>
-      console.error("View increment error:", err)
-    );
 
     productCache.set(cacheKey, product);
     res.set("Cache-Control", "public, max-age=300");
@@ -421,6 +545,7 @@ const getProductById = async (req, res) => {
 const updateProduct = async (req, res) => {
   try {
     const updates = { ...req.body };
+    if (updates.expiresAt === "") updates.expiresAt = null;
 
     delete updates._id;
     delete updates.views;
@@ -433,6 +558,23 @@ const updateProduct = async (req, res) => {
         success: false,
         message: "Product not found",
       });
+    }
+
+    if (updates.variants !== undefined) {
+      const normalized = normalizeProductVariants(
+        updates.variants,
+        updates.price ?? existingProduct.price,
+      );
+      if (normalized.error) {
+        return res.status(400).json({ success: false, message: normalized.error });
+      }
+      updates.variants = normalized.variants;
+      if (updates.variants.length > 0) {
+        updates.stock = updates.variants.reduce(
+          (total, variant) => total + (variant.isActive ? variant.stock : 0),
+          0,
+        );
+      }
     }
 
     const isUnchangedLegacyImage = (value, previousValues) =>
@@ -481,10 +623,24 @@ const updateProduct = async (req, res) => {
       runValidators: true,
     })
       .populate("category", "name slug")
-      .populate("brand", "name logo")
       .lean();
 
     clearProductCaches();
+
+    try {
+      await recordProductAudit({
+        actor: req.user,
+        action: "product.updated",
+        before: existingProduct,
+        after: product,
+      });
+    } catch (auditError) {
+      console.error("Product updated but audit logging failed:", auditError);
+      return res.status(503).json({
+        success: false,
+        message: "Product was updated, but its audit record could not be saved",
+      });
+    }
 
     return res.status(200).json({
       success: true,

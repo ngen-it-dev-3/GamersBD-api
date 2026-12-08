@@ -6,6 +6,16 @@ const orderItemSchema = new mongoose.Schema({
     ref: 'Product',
     required: true
   },
+  variantId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+  variantSku: String,
+  variantLabel: String,
+  variantAttributes: [{
+    name: { type: String, required: true },
+    value: { type: String, required: true },
+  }],
   quantity: {
     type: Number,
     required: true,
@@ -35,6 +45,54 @@ const trackingHistorySchema = new mongoose.Schema({
   }
 });
 
+const afterSalesEventSchema = new mongoose.Schema({
+  status: { type: String, required: true },
+  note: { type: String, default: '' },
+  updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  updatedAt: { type: Date, default: Date.now }
+}, { _id: false });
+
+const afterSalesRequestSchema = new mongoose.Schema({
+  type: { type: String, enum: ['return', 'warranty'], required: true },
+  reason: {
+    type: String,
+    enum: ['changed_mind', 'damaged_on_delivery', 'wrong_item', 'warranty_defect'],
+    required: true
+  },
+  warrantyIssue: {
+    type: String,
+    enum: ['manufacturing_defect', 'physical_damage', 'misuse', 'unauthorized_repair']
+  },
+  status: {
+    type: String,
+    enum: [
+      'requested', 'approved', 'rejected', 'inspection', 'repairing',
+      'repair_completed', 'replacement_approved', 'replacement_unavailable',
+      'replacement_completed', 'refund_approved', 'refund_initiated', 'completed'
+    ],
+    default: 'requested'
+  },
+  items: [{
+    product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+    quantity: { type: Number, required: true, min: 1 },
+    nameAtRequest: { type: String, required: true }
+  }],
+  details: { type: String, required: true, maxlength: 2000 },
+  unusedOriginalPackaging: { type: Boolean, default: false },
+  productOpened: { type: Boolean, default: false },
+  evidenceUrls: [{ type: String, maxlength: 2048 }],
+  refundMethod: {
+    type: String,
+    enum: ['original_payment', 'bkash', 'nagad', 'rocket', 'bank_transfer', 'store_credit', 'wallet']
+  },
+  refundReference: { type: String, maxlength: 120 },
+  refundApprovedAt: Date,
+  refundInitiatedAt: Date,
+  refundExpectedBy: Date,
+  reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  events: { type: [afterSalesEventSchema], default: [] }
+}, { timestamps: true });
+
 const paymentDetailsSchema = new mongoose.Schema({
   method: {
     type: String,
@@ -43,6 +101,13 @@ const paymentDetailsSchema = new mongoose.Schema({
   },
   transactionId: String,
   reference: String,
+  bkashPaymentId: String,
+  bkashSignature: String,
+  bkashCreateInProgress: {
+    type: Boolean,
+    default: false
+  },
+  reservationExpiresAt: Date,
   amount: Number,
   currency: {
     type: String,
@@ -80,6 +145,13 @@ const orderSchema = new mongoose.Schema({
   tax: { type: Number, default: 0 },
   discount: { type: Number, default: 0 },
   total: { type: Number, required: true },
+  couponId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Coupon',
+  },
+  couponCode: String,
+  couponDiscount: { type: Number, default: 0 },
+  couponUsageReleasedAt: Date,
   
   payment: paymentDetailsSchema,
   
@@ -94,6 +166,7 @@ const orderSchema = new mongoose.Schema({
   },
   
   statusHistory: [trackingHistorySchema],
+  afterSalesRequests: { type: [afterSalesRequestSchema], default: [] },
   
   trackingNumber: String,
   carrier: String,
@@ -134,6 +207,7 @@ const orderSchema = new mongoose.Schema({
   outForDeliveryAt: Date,
   deliveredAt: Date,
   cancelledAt: Date,
+  stockReleasedAt: Date,
   refundedAt: Date,
   onHoldAt: Date
 }, {
@@ -163,5 +237,11 @@ orderSchema.pre('save', async function() {
 orderSchema.index({ user: 1, createdAt: -1 });
 orderSchema.index({ orderNumber: 1 });
 orderSchema.index({ status: 1 });
+orderSchema.index({
+  status: 1,
+  'payment.method': 1,
+  'payment.status': 1,
+  'payment.reservationExpiresAt': 1
+});
 
 module.exports = mongoose.model('Order', orderSchema);

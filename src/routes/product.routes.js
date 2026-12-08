@@ -21,7 +21,8 @@ const {
   getPopularBrands,
   updateFlashSaleSold,
 } = require("../controllers/product.controller");
-const { protect, authorize } = require("../middleware/auth.middleware");
+const { protect } = require("../middleware/auth.middleware");
+const { authorizePermission } = require("../middleware/rolePermissions");
 
 // ============= PUBLIC ROUTES =============
 
@@ -53,20 +54,20 @@ router.get("/:id", getProductById);
 // ============= PROTECTED ROUTES (ADMIN ONLY) =============
 
 // Create product
-router.post("/", protect, authorize("admin"), createProduct);
+router.post("/", protect, authorizePermission("catalog:manage"), createProduct);
 
 // Update product
-router.put("/:id", protect, authorize("admin"), updateProduct);
+router.put("/:id", protect, authorizePermission("catalog:manage"), updateProduct);
 
 // Update flash sale
 router.patch(
   "/:id/flash-sale",
   protect,
-  authorize("admin"),
+  authorizePermission("catalog:manage"),
   updateFlashSaleSold,
 );
 
 // Delete product
-router.delete("/:id", protect, authorize("admin"), deleteProduct);
+router.delete("/:id", protect, authorizePermission("catalog:manage"), deleteProduct);
 
 module.exports = router;

@@ -1,5 +1,27 @@
 const mongoose = require("mongoose");
 
+const variantAttributeSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 40 },
+    value: { type: String, required: true, trim: true, maxlength: 80 },
+  },
+  { _id: false },
+);
+
+const productVariantSchema = new mongoose.Schema(
+  {
+    label: { type: String, trim: true, maxlength: 100 },
+    sku: { type: String, trim: true, uppercase: true, maxlength: 80 },
+    attributes: { type: [variantAttributeSchema], default: [] },
+    price: { type: Number, min: 0 },
+    discountPrice: { type: Number, min: 0 },
+    stock: { type: Number, required: true, min: 0, default: 0 },
+    image: { type: String, default: "" },
+    isActive: { type: Boolean, default: true },
+  },
+  { timestamps: true },
+);
+
 const productSchema = new mongoose.Schema(
   {
     // Basic Information
@@ -94,6 +116,17 @@ const productSchema = new mongoose.Schema(
         },
       },
     ],
+    videos: {
+      type: [{
+        type: String,
+        trim: true,
+        validate: {
+          validator: (value) => /^https:\/\//i.test(value),
+          message: "Product video URLs must use HTTPS",
+        },
+      }],
+      default: [],
+    },
 
     // Inventory
     stock: {
@@ -101,6 +134,32 @@ const productSchema = new mongoose.Schema(
       required: [true, "Stock is required"],
       min: [0, "Stock cannot be negative"],
       default: 0,
+    },
+    variants: {
+      type: [productVariantSchema],
+      default: [],
+    },
+    isPerishable: {
+      type: Boolean,
+      default: false,
+    },
+    isHygieneProduct: {
+      type: Boolean,
+      default: false,
+    },
+    isFinalSale: {
+      type: Boolean,
+      default: false,
+    },
+    expiresAt: {
+      type: Date,
+      default: null,
+    },
+    warrantyMonths: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 120,
     },
 
     availability: {
@@ -346,6 +405,40 @@ const productSchema = new mongoose.Schema(
     toObject: { virtuals: true },
   },
 );
+
+productSchema.pre("validate", function () {
+  if (!this.variants?.length) return;
+
+  const variantSkus = new Set();
+  for (const [index, variant] of this.variants.entries()) {
+    const sku = variant.sku?.trim().toUpperCase();
+    if (sku && variantSkus.has(sku)) {
+      this.invalidate(
+        `variants.${index}.sku`,
+        "Variant SKUs must be unique within a product",
+      );
+    }
+    if (sku) variantSkus.add(sku);
+
+    if (
+      variant.discountPrice != null &&
+      variant.price != null &&
+      variant.discountPrice > 0 &&
+      variant.discountPrice >= variant.price
+    ) {
+      this.invalidate(
+        `variants.${index}.discountPrice`,
+        "Variant discount price must be less than its price",
+      );
+    }
+  }
+
+  this.stock = this.variants.reduce(
+    (total, variant) =>
+      total + (variant.isActive === false ? 0 : variant.stock || 0),
+    0,
+  );
+});
 
 // Virtual to check if deal is active
 productSchema.virtual("isDealActive").get(function () {

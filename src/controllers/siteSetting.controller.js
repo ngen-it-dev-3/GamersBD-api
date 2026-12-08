@@ -6,10 +6,22 @@ const SiteSetting = require("../models/SiteSetting");
 const getSettings = async (req, res) => {
   try {
     const settings = await SiteSetting.getSettings();
+    const data = settings.toObject();
+    if (
+      !data.contactAddress ||
+      data.contactAddress === "Dhaka, Bangladesh" ||
+      data.contactAddress === "11C, Haque Chamber, 89/2, Panthapath, Dhaka-1215"
+    ) {
+      data.contactAddress =
+        "Mahfuza Tower (5th Floor), 36 - 37, Probal Housing, Ring Road, Adabor, Mohammadpur, Dhaka 1207";
+    }
+    if (data.contactPhone === "+8801234567890") {
+      data.contactPhone = "";
+    }
     
     res.status(200).json({
       success: true,
-      data: settings,
+      data,
     });
   } catch (error) {
     console.error("Get settings error:", error);
