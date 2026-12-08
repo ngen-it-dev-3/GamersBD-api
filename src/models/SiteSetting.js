@@ -24,6 +24,14 @@ const siteSettingSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    siteLogoWhite: {
+      type: String,
+      default: null,
+    },
+    siteLogoDark: {
+      type: String,
+      default: null,
+    },
     siteFavicon: {
       type: String,
       default: null,

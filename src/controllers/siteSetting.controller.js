@@ -51,7 +51,13 @@ const updateSettings = async (req, res) => {
     }
     
     let settings = await SiteSetting.findOne();
-    for (const field of ["siteLogo", "siteFavicon", "siteBanner"]) {
+    for (const field of [
+      "siteLogo",
+      "siteLogoWhite",
+      "siteLogoDark",
+      "siteFavicon",
+      "siteBanner",
+    ]) {
       const value = updates[field];
       if (
         typeof value === "string" &&
