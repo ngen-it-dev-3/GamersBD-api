@@ -261,7 +261,7 @@ const updateCartItem = async (req, res) => {
 
     const requestedQuantity = Number(quantity);
     if (
-      !mongoose.isValidObjectId(productId) ||
+      !mongoose.isValidObjectId(itemId) ||
       !Number.isInteger(requestedQuantity) ||
       requestedQuantity < 1
     ) {
