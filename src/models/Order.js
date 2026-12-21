@@ -31,7 +31,7 @@ const orderItemSchema = new mongoose.Schema({
 const trackingHistorySchema = new mongoose.Schema({
   status: {
     type: String,
-    enum: ['pending', 'confirmed', 'processing', 'shipped', 'in_transit', 'out_for_delivery', 'delivered', 'cancelled', 'refunded', 'on_hold'],
+    enum: ['pending', 'confirmed', 'processing', 'shipped', 'in_transit', 'out_for_delivery', 'delivered', 'cancelled', 'refunded', 'partially_refunded', 'on_hold'],
     required: true
   },
   note: String,
@@ -86,6 +86,7 @@ const afterSalesRequestSchema = new mongoose.Schema({
     enum: ['original_payment', 'bkash', 'nagad', 'rocket', 'bank_transfer', 'store_credit', 'wallet']
   },
   refundReference: { type: String, maxlength: 120 },
+  refundAmount: { type: Number, min: 0 },
   refundApprovedAt: Date,
   refundInitiatedAt: Date,
   refundExpectedBy: Date,
@@ -115,7 +116,7 @@ const paymentDetailsSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['pending', 'completed', 'failed', 'refunded'],
+    enum: ['pending', 'completed', 'failed', 'refunded', 'partially_refunded'],
     default: 'pending'
   },
   mobileNumber: String,
@@ -145,6 +146,7 @@ const orderSchema = new mongoose.Schema({
   tax: { type: Number, default: 0 },
   discount: { type: Number, default: 0 },
   total: { type: Number, required: true },
+  refundedAmount: { type: Number, min: 0 },
   couponId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Coupon',
@@ -160,7 +162,7 @@ const orderSchema = new mongoose.Schema({
     enum: [
       'pending', 'confirmed', 'processing', 'shipped', 
       'in_transit', 'out_for_delivery', 'delivered', 
-      'cancelled', 'refunded', 'on_hold'
+      'cancelled', 'refunded', 'partially_refunded', 'on_hold'
     ],
     default: 'pending'
   },
@@ -209,6 +211,7 @@ const orderSchema = new mongoose.Schema({
   cancelledAt: Date,
   stockReleasedAt: Date,
   refundedAt: Date,
+  partiallyRefundedAt: Date,
   onHoldAt: Date
 }, {
   timestamps: true

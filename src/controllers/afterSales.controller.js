@@ -6,6 +6,10 @@ const {
   getReturnEligibility,
   getWarrantyEligibility,
 } = require("../services/afterSales.policy");
+const {
+  calculateRefundAmount,
+  getTotalRefundedAmount,
+} = require("../services/afterSales.refunds");
 
 const activeRequestStatuses = [
   "requested",
@@ -81,13 +85,30 @@ const createAfterSalesRequest = async (req, res) => {
     if (String(order.user) !== String(req.user._id)) {
       return res.status(403).json({ success: false, message: "You can only request after-sales support for your own orders." });
     }
-    if (order.status !== "delivered") {
+    if (!["delivered", "partially_refunded"].includes(order.status)) {
       return res.status(409).json({ success: false, message: "Return or warranty requests are available after delivery." });
     }
 
     const deliveredAt = order.actualDelivery || order.deliveredAt;
     const requestItems = [];
     const selectedIds = new Set();
+    const alreadyRefundedQuantities = new Map();
+    for (const existing of order.afterSalesRequests) {
+      if (
+        existing.type !== "return" ||
+        !["refund_approved", "refund_initiated", "completed"].includes(existing.status) ||
+        (existing.status === "completed" && !existing.refundInitiatedAt)
+      ) {
+        continue;
+      }
+      for (const item of existing.items) {
+        const existingProductId = String(item.product);
+        alreadyRefundedQuantities.set(
+          existingProductId,
+          (alreadyRefundedQuantities.get(existingProductId) || 0) + Number(item.quantity || 0),
+        );
+      }
+    }
     for (const requestedItem of items) {
       const productId = String(requestedItem.product || "");
       const quantity = Number(requestedItem.quantity);
@@ -99,7 +120,8 @@ const createAfterSalesRequest = async (req, res) => {
       }
       selectedIds.add(productId);
       const orderItem = order.items.find((item) => String(item.product?._id) === productId);
-      if (!orderItem || quantity > orderItem.quantity) {
+      const alreadyRefunded = alreadyRefundedQuantities.get(productId) || 0;
+      if (!orderItem || quantity + alreadyRefunded > orderItem.quantity) {
         return res.status(400).json({ success: false, message: "Selected quantity exceeds the quantity on this order." });
       }
       const product = orderItem.product;
@@ -174,81 +196,143 @@ const listAfterSalesRequests = async (req, res) => {
 };
 
 const updateAfterSalesRequest = async (req, res) => {
+  let session;
+  let outcome;
+  let updatedRequest;
   try {
     const { action, note = "", refundMethod, refundReference } = req.body;
-    const order = await Order.findById(req.params.orderId);
-    if (!order) return res.status(404).json({ success: false, message: "Order not found." });
-    const request = order.afterSalesRequests.id(req.params.requestId);
-    if (!request) return res.status(404).json({ success: false, message: "After-sales request not found." });
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      const order = await Order.findById(req.params.orderId).session(session);
+      if (!order) {
+        outcome = { status: 404, message: "Order not found." };
+        return;
+      }
+      const request = order.afterSalesRequests.id(req.params.requestId);
+      if (!request) {
+        outcome = { status: 404, message: "After-sales request not found." };
+        return;
+      }
 
-    const transitions = {
-      requested: { approve: "approved", reject: "rejected" },
-      approved: { receive: "inspection" },
-      inspection: request.type === "return"
-        ? { approve_refund: "refund_approved", reject: "rejected" }
-        : { start_repair: "repairing", reject: "rejected" },
-      repairing: { repair_complete: "repair_completed", approve_replacement: "replacement_approved" },
-      repair_completed: { complete: "completed" },
-      replacement_approved: {
-        replacement_sent: "replacement_completed",
-        replacement_unavailable: "replacement_unavailable",
-      },
-      replacement_unavailable: { approve_refund: "refund_approved" },
-      replacement_completed: { complete: "completed" },
-      refund_approved: { refund_initiated: "refund_initiated" },
-      refund_initiated: { complete: "completed" },
-    };
-    const nextStatus = transitions[request.status]?.[action];
-    if (!nextStatus) {
-      return res.status(409).json({ success: false, message: `Action ${action} is not valid while request is ${request.status}.` });
-    }
-    if (
-      ["rejected", "refund_approved"].includes(nextStatus) &&
-      (!String(note).trim() || String(note).trim().length > 1000)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "A staff decision note (including the shipping-fee decision for refunds) is required.",
+      const transitions = {
+        requested: { approve: "approved", reject: "rejected" },
+        approved: { receive: "inspection" },
+        inspection: request.type === "return"
+          ? { approve_refund: "refund_approved", reject: "rejected" }
+          : { start_repair: "repairing", reject: "rejected" },
+        repairing: { repair_complete: "repair_completed", approve_replacement: "replacement_approved" },
+        repair_completed: { complete: "completed" },
+        replacement_approved: {
+          replacement_sent: "replacement_completed",
+          replacement_unavailable: "replacement_unavailable",
+        },
+        replacement_unavailable: { approve_refund: "refund_approved" },
+        replacement_completed: { complete: "completed" },
+        refund_approved: { refund_initiated: "refund_initiated" },
+        refund_initiated: { complete: "completed" },
+      };
+      const nextStatus = transitions[request.status]?.[action];
+      if (!nextStatus) {
+        outcome = {
+          status: 409,
+          message: `Action ${action} is not valid while request is ${request.status}.`,
+        };
+        return;
+      }
+      if (
+        ["rejected", "refund_approved"].includes(nextStatus) &&
+        (!String(note).trim() || String(note).trim().length > 1000)
+      ) {
+        outcome = {
+          status: 400,
+          message: "A staff decision note (including the shipping-fee decision for refunds) is required.",
+        };
+        return;
+      }
+      if (nextStatus === "refund_initiated") {
+        if (!order.payment) {
+          outcome = { status: 409, message: "Order payment details are unavailable." };
+          return;
+        }
+        if (countElapsedBusinessDays(request.refundApprovedAt, new Date()) < 3) {
+          outcome = {
+            status: 409,
+            message: "Refund initiation must be recorded 3–7 business days after refund approval.",
+          };
+          return;
+        }
+        const isCod = order.payment.method === "cash_on_delivery";
+        const codMethods = ["bkash", "nagad", "rocket", "bank_transfer", "store_credit", "wallet"];
+        if (isCod ? !codMethods.includes(refundMethod) : refundMethod !== "original_payment") {
+          outcome = {
+            status: 400,
+            message: isCod
+              ? "Choose an agreed MFS, bank transfer, store credit, or wallet refund method."
+              : "Online payments must be refunded to the original payment method.",
+          };
+          return;
+        }
+        request.refundMethod = refundMethod;
+        request.refundReference = String(refundReference || "").trim();
+        request.refundInitiatedAt = new Date();
+      }
+      if (nextStatus === "refund_approved") {
+        if (!order.payment) {
+          outcome = { status: 409, message: "Order payment details are unavailable." };
+          return;
+        }
+        const refundAmount = calculateRefundAmount(order, request);
+        if (refundAmount <= 0) {
+          outcome = {
+            status: 409,
+            message: "The approved request has no remaining refundable amount.",
+          };
+          return;
+        }
+        request.refundAmount = refundAmount;
+        request.refundApprovedAt = new Date();
+        request.refundExpectedBy = addBusinessDays(request.refundApprovedAt, 7);
+
+        const total = Math.max(0, Number(order.total) || 0);
+        order.refundedAmount = Math.min(
+          total,
+          Math.round((getTotalRefundedAmount(order) + refundAmount) * 100) / 100,
+        );
+        const fullyRefunded = order.refundedAmount >= total;
+        const orderStatus = fullyRefunded ? "refunded" : "partially_refunded";
+        order.status = orderStatus;
+        order.payment.status = orderStatus;
+        order.payment.refundedAt = new Date();
+        if (fullyRefunded) {
+          order.refundedAt = new Date();
+        } else {
+          order.partiallyRefundedAt = new Date();
+        }
+        order.statusHistory.push({
+          status: orderStatus,
+          note: String(note).trim(),
+          updatedBy: req.user._id,
+          updatedAt: new Date(),
+        });
+      }
+
+      request.status = nextStatus;
+      request.reviewedBy = req.user._id;
+      request.events.push({
+        status: nextStatus,
+        note: String(note).trim(),
+        updatedBy: req.user._id,
       });
-    }
-    if (nextStatus === "refund_initiated") {
-      if (countElapsedBusinessDays(request.refundApprovedAt, new Date()) < 3) {
-        return res.status(409).json({
-          success: false,
-          message: "Refund initiation must be recorded 3–7 business days after refund approval.",
-        });
-      }
-      const isCod = order.payment.method === "cash_on_delivery";
-      const codMethods = ["bkash", "nagad", "rocket", "bank_transfer", "store_credit", "wallet"];
-      if (isCod ? !codMethods.includes(refundMethod) : refundMethod !== "original_payment") {
-        return res.status(400).json({
-          success: false,
-          message: isCod
-            ? "Choose an agreed MFS, bank transfer, store credit, or wallet refund method."
-            : "Online payments must be refunded to the original payment method.",
-        });
-      }
-      request.refundMethod = refundMethod;
-      request.refundReference = String(refundReference || "").trim();
-      request.refundInitiatedAt = new Date();
-    }
-    if (nextStatus === "refund_approved") {
-      request.refundApprovedAt = new Date();
-      request.refundExpectedBy = addBusinessDays(request.refundApprovedAt, 7);
-    }
-
-    request.status = nextStatus;
-    request.reviewedBy = req.user._id;
-    request.events.push({
-      status: nextStatus,
-      note: String(note).trim(),
-      updatedBy: req.user._id,
+      await order.save({ session });
+      updatedRequest = request;
     });
-    await order.save();
-    return res.json({ success: true, request });
+    if (outcome) return res.status(outcome.status).json({ success: false, message: outcome.message });
+    return res.json({ success: true, request: updatedRequest });
   } catch (error) {
     console.error("Update after-sales request error:", error);
     return res.status(500).json({ success: false, message: "Unable to update the after-sales request." });
+  } finally {
+    if (session) await session.endSession();
   }
 };
 

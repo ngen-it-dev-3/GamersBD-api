@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const mongoose = require("mongoose");
 const Order = require("../src/models/Order");
 const Product = require("../src/models/Product");
 const Category = require("../src/models/Category");
@@ -18,6 +19,11 @@ const {
   reconcileExpiredBkashOrders,
 } = require("../src/controllers/bkash.controller");
 const bkashService = require("../src/services/bkash.service");
+const { updateAfterSalesRequest } = require("../src/controllers/afterSales.controller");
+const {
+  calculateRefundAmount,
+  getTotalRefundedAmount,
+} = require("../src/services/afterSales.refunds");
 const {
   availableCouponFilter,
   calculateCouponDiscount,
@@ -538,6 +544,178 @@ test("payment completion records its first transition", async () => {
     assert.equal(order.statusHistory.length, 1);
   } finally {
     Order.findById = existingFindById;
+  }
+});
+
+test("partial item refund is calculated from item price with proportional tax and discount", () => {
+  const order = {
+    subtotal: 1000,
+    discount: 100,
+    tax: 100,
+    shippingCost: 60,
+    total: 1060,
+    items: [
+      { product: "product-a", quantity: 1, priceAtTime: 400 },
+      { product: "product-b", quantity: 1, priceAtTime: 600 },
+    ],
+    afterSalesRequests: [],
+  };
+  const request = {
+    _id: "request-a",
+    items: [{ product: "product-a", quantity: 1 }],
+  };
+
+  assert.equal(calculateRefundAmount(order, request), 400);
+});
+
+test("final approved item refund caps the cumulative amount at the order total", () => {
+  const priorRequest = {
+    _id: "request-a",
+    type: "return",
+    status: "refund_approved",
+    refundAmount: 400,
+    refundApprovedAt: new Date("2026-01-01"),
+    items: [{ product: "product-a", quantity: 1 }],
+  };
+  const order = {
+    subtotal: 1000,
+    discount: 100,
+    tax: 100,
+    shippingCost: 60,
+    total: 1060,
+    refundedAmount: 400,
+    items: [
+      { product: "product-a", quantity: 1, priceAtTime: 400 },
+      { product: "product-b", quantity: 1, priceAtTime: 600 },
+    ],
+    afterSalesRequests: [priorRequest],
+  };
+  const request = {
+    _id: "request-b",
+    items: [{ product: "product-b", quantity: 1 }],
+  };
+
+  assert.equal(calculateRefundAmount(order, request), 660);
+  assert.equal(getTotalRefundedAmount(order), 400);
+});
+
+test("refund approval persists partial order/payment statuses and cannot be double-counted", async () => {
+  const originals = {
+    findById: Order.findById,
+    startSession: mongoose.startSession,
+  };
+  let saveCount = 0;
+  const request = {
+    _id: "request-partial",
+    type: "return",
+    status: "inspection",
+    items: [{ product: "product-a", quantity: 1 }],
+    events: [],
+  };
+  const order = {
+    total: 1060,
+    subtotal: 1000,
+    discount: 100,
+    tax: 100,
+    shippingCost: 60,
+    refundedAmount: undefined,
+    status: "delivered",
+    payment: { method: "bkash", status: "completed" },
+    items: [
+      { product: "product-a", quantity: 1, priceAtTime: 400 },
+      { product: "product-b", quantity: 1, priceAtTime: 600 },
+    ],
+    afterSalesRequests: [request],
+    statusHistory: [],
+    save: async () => { saveCount += 1; },
+  };
+  order.afterSalesRequests.id = (id) =>
+    String(id) === String(request._id) ? request : null;
+  Order.findById = () => ({ session: async () => order });
+  mongoose.startSession = async () => ({
+    withTransaction: async (operation) => operation(),
+    endSession: async () => {},
+  });
+
+  try {
+    const response = createResponse();
+    const input = {
+      params: { orderId: "order-partial", requestId: request._id },
+      body: { action: "approve_refund", note: "Refund item; shipping not refunded." },
+      user: { _id: "admin-id" },
+    };
+    await updateAfterSalesRequest(input, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(request.refundAmount, 400);
+    assert.equal(order.refundedAmount, 400);
+    assert.equal(order.status, "partially_refunded");
+    assert.equal(order.payment.status, "partially_refunded");
+    assert.equal(order.statusHistory[0].status, "partially_refunded");
+
+    const repeatedResponse = createResponse();
+    await updateAfterSalesRequest(input, repeatedResponse);
+    assert.equal(repeatedResponse.statusCode, 409);
+    assert.equal(order.refundedAmount, 400);
+    assert.equal(saveCount, 1);
+  } finally {
+    Order.findById = originals.findById;
+    mongoose.startSession = originals.startSession;
+  }
+});
+
+test("full-order refund approval persists refunded status and the full order amount", async () => {
+  const originals = {
+    findById: Order.findById,
+    startSession: mongoose.startSession,
+  };
+  const request = {
+    _id: "request-full",
+    type: "return",
+    status: "inspection",
+    items: [{ product: "product-a", quantity: 1 }],
+    events: [],
+  };
+  const order = {
+    total: 500,
+    subtotal: 450,
+    discount: 0,
+    tax: 45,
+    shippingCost: 5,
+    status: "delivered",
+    payment: { method: "bkash", status: "completed" },
+    items: [{ product: "product-a", quantity: 1, priceAtTime: 450 }],
+    afterSalesRequests: [request],
+    statusHistory: [],
+    save: async () => {},
+  };
+  order.afterSalesRequests.id = (id) =>
+    String(id) === String(request._id) ? request : null;
+  Order.findById = () => ({ session: async () => order });
+  mongoose.startSession = async () => ({
+    withTransaction: async (operation) => operation(),
+    endSession: async () => {},
+  });
+
+  try {
+    const response = createResponse();
+    await updateAfterSalesRequest(
+      {
+        params: { orderId: "order-full", requestId: request._id },
+        body: { action: "approve_refund", note: "Full order returned; shipping included." },
+        user: { _id: "admin-id" },
+      },
+      response,
+    );
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(request.refundAmount, 500);
+    assert.equal(order.refundedAmount, 500);
+    assert.equal(order.status, "refunded");
+    assert.equal(order.payment.status, "refunded");
+  } finally {
+    Order.findById = originals.findById;
+    mongoose.startSession = originals.startSession;
   }
 });
 

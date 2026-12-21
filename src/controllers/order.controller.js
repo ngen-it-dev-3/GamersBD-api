@@ -978,6 +978,7 @@ const updateOrderStatus = async (req, res) => {
           in_transit: ["out_for_delivery", "cancelled", "on_hold"],
           out_for_delivery: ["delivered", "cancelled", "on_hold"],
           delivered: ["refunded"],
+          partially_refunded: ["refunded"],
           cancelled: [],
           refunded: [],
           on_hold: ["confirmed", "processing", "shipped", "in_transit", "out_for_delivery", "cancelled"],
@@ -1017,7 +1018,8 @@ const updateOrderStatus = async (req, res) => {
         if (
           (status === "cancelled" || status === "refunded") &&
           order.status !== "cancelled" &&
-          order.status !== "refunded"
+          order.status !== "refunded" &&
+          order.status !== "partially_refunded"
         ) {
           for (const item of order.items) {
             await releaseProductStock(Product, item, session);
@@ -1052,6 +1054,13 @@ const updateOrderStatus = async (req, res) => {
 
         if (timestampFields[status] && order.status !== status) {
           order[timestampFields[status]] = new Date();
+        }
+        if (status === "refunded") {
+          order.refundedAmount = Math.max(0, Number(order.total) || 0);
+          if (order.payment) {
+            order.payment.status = "refunded";
+            order.payment.refundedAt = new Date();
+          }
         }
         order.statusHistory.push({
           status,
@@ -1137,15 +1146,19 @@ const updatePaymentStatus = async (req, res) => {
         updatedAt: new Date()
       });
     } else if (paymentStatus === "refunded" && previousPaymentStatus !== "refunded") {
+      const previousOrderStatus = order.status;
+      order.refundedAmount = Math.max(0, Number(order.total) || 0);
+      order.status = "refunded";
+      order.refundedAt = new Date();
       order.payment.refundedAt = new Date();
       order.statusHistory.push({
-        status: order.status,
+        status: "refunded",
         note: note || "Payment refunded",
         updatedBy: req.user._id,
         updatedAt: new Date()
       });
 
-      if (order.status !== 'cancelled' && order.status !== 'refunded') {
+      if (!["cancelled", "refunded", "partially_refunded"].includes(previousOrderStatus)) {
         for (const item of order.items) {
           await releaseProductStock(Product, item);
         }
@@ -1239,6 +1252,7 @@ const getOrderStats = async (req, res) => {
       in_transit: await Order.countDocuments({ status: "in_transit" }),
       out_for_delivery: await Order.countDocuments({ status: "out_for_delivery" }),
       delivered: await Order.countDocuments({ status: "delivered" }),
+      partially_refunded: await Order.countDocuments({ status: "partially_refunded" }),
       cancelled: await Order.countDocuments({ status: "cancelled" }),
       refunded: await Order.countDocuments({ status: "refunded" }),
       on_hold: await Order.countDocuments({ status: "on_hold" }),
@@ -1246,13 +1260,32 @@ const getOrderStats = async (req, res) => {
 
     const paymentStats = {
       paid: await Order.countDocuments({ "payment.status": "completed" }),
+      partially_refunded: await Order.countDocuments({ "payment.status": "partially_refunded" }),
+      refunded: await Order.countDocuments({ "payment.status": "refunded" }),
       pending: await Order.countDocuments({ "payment.status": "pending" }),
       failed: await Order.countDocuments({ "payment.status": "failed" }),
     };
 
     const revenueResult = await Order.aggregate([
-      { $match: { status: "delivered", "payment.status": "completed" } },
-      { $group: { _id: null, totalRevenue: { $sum: "$total" } } },
+      {
+        $match: {
+          status: { $in: ["delivered", "partially_refunded"] },
+          "payment.status": { $in: ["completed", "partially_refunded"] },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalRevenue: {
+            $sum: {
+              $max: [
+                0,
+                { $subtract: ["$total", { $ifNull: ["$refundedAmount", 0] }] },
+              ],
+            },
+          },
+        },
+      },
     ]);
 
     const totalRevenue = revenueResult.length > 0 ? revenueResult[0].totalRevenue : 0;
@@ -1342,6 +1375,7 @@ const bulkUpdateOrderStatus = async (req, res) => {
             in_transit: ["out_for_delivery", "cancelled", "on_hold"],
             out_for_delivery: ["delivered", "cancelled", "on_hold"],
             delivered: ["refunded"],
+            partially_refunded: ["refunded"],
             cancelled: [],
             refunded: [],
             on_hold: ["confirmed", "processing", "shipped", "in_transit", "out_for_delivery", "cancelled"],
@@ -1361,7 +1395,8 @@ const bulkUpdateOrderStatus = async (req, res) => {
             const now = new Date();
             if (
               previousStatus !== "cancelled" &&
-              previousStatus !== "refunded"
+              previousStatus !== "refunded" &&
+              previousStatus !== "partially_refunded"
             ) {
               for (const item of order.items) {
                 await releaseProductStock(Product, item, session);
@@ -1381,7 +1416,14 @@ const bulkUpdateOrderStatus = async (req, res) => {
               order.couponUsageReleasedAt = now;
             }
             if (status === "cancelled") order.cancelledAt = now;
-            if (status === "refunded") order.refundedAt = now;
+            if (status === "refunded") {
+              order.refundedAt = now;
+              order.refundedAmount = Math.max(0, Number(order.total) || 0);
+              if (order.payment) {
+                order.payment.status = "refunded";
+                order.payment.refundedAt = now;
+              }
+            }
             order.status = status;
             order.statusHistory.push({
               status,
