@@ -1,3 +1,6 @@
+const mongoose = require("mongoose");
+const Order = require("../models/Order");
+
 const REFUND_ACCOUNTED_STATUSES = new Set([
   "refund_approved",
   "refund_initiated",
@@ -112,8 +115,112 @@ const getTotalRefundedAmount = (order) =>
     getPreviousRefundState(order).refundedAmount,
   );
 
+const reconcileApprovedRefunds = (order) => {
+  const requests = getRefundRequests(order);
+  if (requests.length === 0) return false;
+
+  const total = Math.max(0, Number(order.total) || 0);
+  const refundedQuantities = new Map();
+  let calculatedAmount = 0;
+  let changed = false;
+
+  for (const request of requests) {
+    const remaining = Math.max(0, total - calculatedAmount);
+    const storedAmount = Number.isFinite(request.refundAmount);
+    const derivedAmount = storedAmount
+      ? Math.max(0, Number(request.refundAmount))
+      : getRequestRefundAmount(order, request, refundedQuantities, calculatedAmount);
+    if (!storedAmount && remaining > 0 && derivedAmount <= 0) {
+      throw new Error(`Unable to derive an approved refund amount for request ${request._id}.`);
+    }
+    const refundAmount = Math.min(remaining, derivedAmount);
+    if (!Number.isFinite(request.refundAmount) || request.refundAmount !== refundAmount) {
+      request.refundAmount = roundCurrency(refundAmount);
+      changed = true;
+    }
+    calculatedAmount = Math.min(total, calculatedAmount + refundAmount);
+    addItemQuantities(refundedQuantities, request.items);
+  }
+
+  const existingAmount = Number.isFinite(order.refundedAmount)
+    ? Math.max(0, Number(order.refundedAmount))
+    : ["refunded"].includes(order.status) || order.payment?.status === "refunded"
+      ? total
+      : 0;
+  const refundedAmount = Math.min(total, Math.max(calculatedAmount, existingAmount));
+  if (!Number.isFinite(order.refundedAmount) || order.refundedAmount !== refundedAmount) {
+    order.refundedAmount = roundCurrency(refundedAmount);
+    changed = true;
+  }
+
+  if (order.status !== "cancelled") {
+    const status = refundedAmount >= total ? "refunded" : "partially_refunded";
+    if (order.status !== status) {
+      order.status = status;
+      order.statusHistory.push({
+        status,
+        note: "Approved refund reconciled from the existing after-sales request.",
+        updatedAt: new Date(),
+      });
+      changed = true;
+    }
+    if (order.payment && order.payment.status !== status) {
+      order.payment.status = status;
+      changed = true;
+    }
+    if (order.payment && !order.payment.refundedAt) {
+      order.payment.refundedAt = new Date();
+      changed = true;
+    }
+    if (status === "refunded" && !order.refundedAt) {
+      order.refundedAt = new Date();
+      changed = true;
+    }
+    if (status === "partially_refunded" && !order.partiallyRefundedAt) {
+      order.partiallyRefundedAt = new Date();
+      changed = true;
+    }
+  }
+
+  return changed;
+};
+
+const reconcileLegacyApprovedRefunds = async () => {
+  const orderIds = await Order.find({
+    "afterSalesRequests.status": {
+      $in: ["refund_approved", "refund_initiated", "completed"],
+    },
+  }).distinct("_id");
+  let reconciledCount = 0;
+
+  for (const orderId of orderIds) {
+    try {
+      const session = await mongoose.startSession();
+      let changed = false;
+      try {
+        await session.withTransaction(async () => {
+          const order = await Order.findById(orderId).session(session);
+          if (order) {
+            changed = reconcileApprovedRefunds(order);
+            if (changed) await order.save({ session });
+          }
+        });
+        if (changed) reconciledCount += 1;
+      } finally {
+        await session.endSession();
+      }
+    } catch (error) {
+      console.error(`Approved refund reconciliation failed for order ${orderId}:`, error.message);
+    }
+  }
+
+  return reconciledCount;
+};
+
 module.exports = {
   calculateRefundAmount,
+  reconcileApprovedRefunds,
+  reconcileLegacyApprovedRefunds,
   getTotalRefundedAmount,
   isRefundAccounted,
 };

@@ -7,6 +7,7 @@ const {
   ensureNotificationIndexes,
   processNotificationQueue,
 } = require("./src/services/notification.service");
+const { reconcileLegacyApprovedRefunds } = require("./src/services/afterSales.refunds");
 
 // =========================
 // 📋 CONFIGURATION
@@ -171,6 +172,10 @@ const startServer = async () => {
   try {
     await connectDB();
     await ensureNotificationIndexes();
+    const reconciledRefundOrders = await reconcileLegacyApprovedRefunds();
+    if (reconciledRefundOrders > 0) {
+      console.log(`✅ Reconciled approved refunds on ${reconciledRefundOrders} existing order(s)`);
+    }
 
     bkashReservationTimer = setInterval(() => {
       reconcileExpiredBkashOrders().catch((error) =>

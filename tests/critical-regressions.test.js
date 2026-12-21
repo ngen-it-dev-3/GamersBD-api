@@ -23,6 +23,7 @@ const { updateAfterSalesRequest } = require("../src/controllers/afterSales.contr
 const {
   calculateRefundAmount,
   getTotalRefundedAmount,
+  reconcileApprovedRefunds,
 } = require("../src/services/afterSales.refunds");
 const {
   availableCouponFilter,
@@ -597,6 +598,48 @@ test("final approved item refund caps the cumulative amount at the order total",
 
   assert.equal(calculateRefundAmount(order, request), 660);
   assert.equal(getTotalRefundedAmount(order), 400);
+});
+
+test("legacy approved refund requests are reconciled once with item and full-order amounts", () => {
+  const order = {
+    total: 1060,
+    subtotal: 1000,
+    discount: 100,
+    tax: 100,
+    shippingCost: 60,
+    status: "delivered",
+    payment: { status: "completed" },
+    items: [
+      { product: "product-a", quantity: 1, priceAtTime: 400 },
+      { product: "product-b", quantity: 1, priceAtTime: 600 },
+    ],
+    afterSalesRequests: [
+      {
+        _id: "legacy-partial",
+        type: "return",
+        status: "refund_approved",
+        refundApprovedAt: new Date("2026-01-01"),
+        items: [{ product: "product-a", quantity: 1 }],
+      },
+      {
+        _id: "legacy-final",
+        type: "return",
+        status: "refund_initiated",
+        refundApprovedAt: new Date("2026-01-02"),
+        refundInitiatedAt: new Date("2026-01-07"),
+        items: [{ product: "product-b", quantity: 1 }],
+      },
+    ],
+    statusHistory: [],
+  };
+
+  assert.equal(reconcileApprovedRefunds(order), true);
+  assert.equal(order.afterSalesRequests[0].refundAmount, 400);
+  assert.equal(order.afterSalesRequests[1].refundAmount, 660);
+  assert.equal(order.refundedAmount, 1060);
+  assert.equal(order.status, "refunded");
+  assert.equal(order.payment.status, "refunded");
+  assert.equal(reconcileApprovedRefunds(order), false);
 });
 
 test("refund approval persists partial order/payment statuses and cannot be double-counted", async () => {
