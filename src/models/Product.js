@@ -295,6 +295,13 @@ const productSchema = new mongoose.Schema(
       default: 5,
     },
 
+    activePromotion: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Promotion",
+      default: null,
+      index: true,
+    },
+
     // Sale Information (only if on sale)
     isOnSale: {
       type: Boolean,

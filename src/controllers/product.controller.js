@@ -1,6 +1,7 @@
 // controllers/product.controller.js
 const Product = require("../models/Product");
 const Category = require("../models/Category");
+const Promotion = require("../models/Promotion");
 const { recordProductAudit } = require("../services/auditLog.service");
 const NodeCache = require("node-cache");
 
@@ -173,6 +174,7 @@ const normalizeProductVariants = (variants, basePrice) => {
 const createProduct = async (req, res) => {
   try {
     const productData = { ...req.body };
+    delete productData.activePromotion;
     if (productData.expiresAt === "") productData.expiresAt = null;
 
     if (!productData.category) {
@@ -551,12 +553,25 @@ const updateProduct = async (req, res) => {
     delete updates.views;
     delete updates.soldCount;
     delete updates.createdAt;
+    delete updates.activePromotion;
 
     const existingProduct = await Product.findById(req.params.id).lean();
     if (!existingProduct) {
       return res.status(404).json({
         success: false,
         message: "Product not found",
+      });
+    }
+
+    if (
+      existingProduct.activePromotion &&
+      ["price", "discountPrice", "isOnSale", "variants"].some((key) =>
+        Object.prototype.hasOwnProperty.call(updates, key),
+      )
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: "Deactivate the active promotion before changing this product's pricing or variants",
       });
     }
 
@@ -668,6 +683,22 @@ const deleteProduct = async (req, res) => {
       return res.status(200).json({
         success: true,
         message: "Product was already deleted",
+      });
+    }
+
+    if (product.activePromotion) {
+      return res.status(409).json({
+        success: false,
+        message: "Deactivate the active promotion before deleting this product",
+      });
+    }
+    const linkedPromotion = await Promotion.findOne({
+      products: product._id,
+    }).select("title");
+    if (linkedPromotion) {
+      return res.status(409).json({
+        success: false,
+        message: `Remove this product from the "${linkedPromotion.title}" draft before deleting it`,
       });
     }
 
@@ -945,8 +976,11 @@ const getAllOffers = async (req, res) => {
     }
 
     const products = await Product.find({
-      offerType: { $ne: "none" },
       isActive: true,
+      $or: [
+        { offerType: { $ne: "none" } },
+        { activePromotion: { $ne: null } },
+      ],
     })
       .populate("category", "name slug")
       .populate("brand", "name logo")
@@ -1568,4 +1602,5 @@ module.exports = {
   getPopularBrands,
   clearProductCache,
   getProductCacheStats,
+  clearProductCaches,
 };

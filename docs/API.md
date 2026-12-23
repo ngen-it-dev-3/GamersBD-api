@@ -29,6 +29,18 @@ trusted for order creation. Admin/Marketing coupon management is available at
 `GET/POST /api/coupons`, `PUT /api/coupons/:id`, and
 `PATCH /api/coupons/:id/active`.
 
+### Product promotion campaigns
+Public storefront data is available from `GET /api/promotions` and
+`GET /api/promotions/:slug`. Marketing staff with `marketing:manage` can manage
+drafts through `GET /api/promotions/admin` and `POST /api/promotions`,
+edit drafts with `PUT /api/promotions/:id`, activate/deactivate with
+`PATCH /api/promotions/:id/active`, and delete inactive drafts with
+`DELETE /api/promotions/:id`. Campaign discounts update the selected products'
+actual product and variant sale prices, which are used for catalog, cart,
+coupon quotes, and checkout. Deactivation restores the saved pre-campaign
+prices; a product cannot be changed or assigned to another live campaign until
+the current campaign is deactivated.
+
 ### Returns and warranty
 POST /api/after-sales/orders/:orderId/requests (customer JWT)
 
