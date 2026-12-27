@@ -7,6 +7,7 @@ const {
   createManagedUser,
   getUserById,
   updateUser,  // Make sure this is imported
+  setManagedUserPassword,
   deleteUser
 } = require('../controllers/auth.controller');
 const { protect, authorize } = require('../middleware/auth.middleware');
@@ -22,6 +23,7 @@ router.post('/', authorize('admin'), createManagedUser);
 router.get('/', authorize('admin'), getUsers);
 router.get('/:id', authorize('admin'), getUserById);
 router.put('/:id', authorize('admin'), updateUser);  // This should be here
+router.put('/:id/password', authorize('admin'), setManagedUserPassword);
 router.delete('/:id', (req, res, next) => {
   if (
     req.user.role === 'admin' ||

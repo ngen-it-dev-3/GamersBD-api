@@ -622,6 +622,49 @@ const updateUser = async (req, res) => {
   }
 };
 
+const setManagedUserPassword = async (req, res) => {
+  try {
+    const { newPassword } = req.body;
+
+    if (typeof newPassword !== 'string' || !newPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'New password is required',
+      });
+    }
+
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 8 characters',
+      });
+    }
+
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found',
+      });
+    }
+
+    user.password = newPassword;
+    user.lastPasswordChange = Date.now();
+    await user.save();
+
+    return res.json({
+      success: true,
+      message: 'Password updated successfully',
+    });
+  } catch (error) {
+    console.error('Set managed user password error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to update password',
+    });
+  }
+};
+
 /* =========================
    DELETE USER (ADMIN)
 ========================= */
@@ -662,5 +705,6 @@ module.exports = {
   createManagedUser,
   getUserById,
   updateUser,
+  setManagedUserPassword,
   deleteUser
 };
