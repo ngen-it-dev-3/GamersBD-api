@@ -1,5 +1,35 @@
 const mongoose = require('mongoose');
 
+const isSafeLink = (value) =>
+  value.startsWith('/') && !value.startsWith('//') || /^https:\/\//i.test(value);
+
+const freeResourceItemSchema = new mongoose.Schema({
+  kind: { type: String, enum: ['game', 'resource'], required: true },
+  title: { type: String, required: true, trim: true, maxlength: 120 },
+  description: { type: String, trim: true, maxlength: 500, default: '' },
+  imageUrl: {
+    type: String,
+    trim: true,
+    default: '',
+    validate: {
+      validator: (value) => !value || isSafeLink(value),
+      message: 'Image URL must be an internal path or HTTPS URL.'
+    }
+  },
+  linkUrl: {
+    type: String,
+    required: true,
+    trim: true,
+    maxlength: 2048,
+    validate: {
+      validator: isSafeLink,
+      message: 'Link URL must be an internal path or HTTPS URL.'
+    }
+  },
+  linkText: { type: String, trim: true, maxlength: 40, default: 'Open' },
+  order: { type: Number, min: 0, default: 0 }
+}, { _id: true });
+
 const HomeSettingsSchema = new mongoose.Schema({
   // 1. HERO SECTION WITH SLIDER & OFFERS
   hero: {
@@ -94,6 +124,14 @@ const HomeSettingsSchema = new mongoose.Schema({
       customerCount: { type: String, default: '2k+' },
       rating: { type: Number, default: 4.8 }
     }
+  },
+
+  // 5. CURATED FREE GAMES & RESOURCES
+  freeResources: {
+    enabled: { type: Boolean, default: true },
+    title: { type: String, trim: true, default: 'Free Games & Resources', maxlength: 120 },
+    description: { type: String, trim: true, default: '', maxlength: 500 },
+    items: { type: [freeResourceItemSchema], default: [] }
   }
 
 }, { timestamps: true });
