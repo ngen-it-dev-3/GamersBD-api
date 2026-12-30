@@ -293,6 +293,134 @@ const populatePromotionProducts = async (promotion) => {
   return products;
 };
 
+const populatePublicPromotionProducts = async (promotions) => {
+  const categoryPromotions = promotions.filter(
+    (promotion) =>
+      !(promotion.products || []).some(Boolean) && promotion.categories?.length,
+  );
+  if (categoryPromotions.length === 0) {
+    return promotions.map((promotion) => ({
+      ...promotion,
+      products: (promotion.products || []).filter(Boolean),
+    }));
+  }
+
+  const selectedCategoryIds = [
+    ...new Set(
+      categoryPromotions.flatMap((promotion) =>
+        promotion.categories.map((categoryId) => String(categoryId)),
+      ),
+    ),
+  ];
+  const categories = await Category.find({
+    $or: [
+      { _id: { $in: selectedCategoryIds } },
+      { parent: { $in: selectedCategoryIds }, isActive: true },
+    ],
+  })
+    .select("_id name slug parent")
+    .lean();
+  const categoriesById = new Map(
+    categories.map((category) => [String(category._id), category]),
+  );
+  const categoryIdsByPromotion = new Map();
+
+  for (const promotion of categoryPromotions) {
+    const categoryIds = new Set(
+      promotion.categories.map((categoryId) => String(categoryId)),
+    );
+    for (const category of categories) {
+      if (category.parent && categoryIds.has(String(category.parent))) {
+        categoryIds.add(String(category._id));
+      }
+    }
+    categoryIdsByPromotion.set(String(promotion._id), categoryIds);
+  }
+
+  const productCategoryIds = [
+    ...new Set(
+      [...categoryIdsByPromotion.values()].flatMap((categoryIds) =>
+        [...categoryIds]
+          .map((categoryId) => categoriesById.get(categoryId)?._id)
+          .filter(Boolean),
+      ),
+    ),
+  ];
+  if (productCategoryIds.length === 0) {
+    return promotions.map((promotion) => ({
+      ...promotion,
+      products: (promotion.products || []).filter(Boolean),
+    }));
+  }
+
+  const groupedProducts = await Product.aggregate([
+    {
+      $match: {
+        category: { $in: productCategoryIds },
+        isActive: true,
+      },
+    },
+    { $sort: { category: 1, _id: 1 } },
+    {
+      $project: {
+        _id: 1,
+        name: 1,
+        slug: 1,
+        price: 1,
+        discountPrice: 1,
+        mainImage: 1,
+        images: 1,
+        stock: 1,
+        category: 1,
+      },
+    },
+    {
+      $group: {
+        _id: "$category",
+        products: { $push: "$$ROOT" },
+      },
+    },
+    {
+      $project: {
+        products: { $slice: ["$products", 100] },
+      },
+    },
+  ]);
+  const productsByCategory = new Map(
+    groupedProducts.map((group) => [
+      String(group._id),
+      group.products.map((product) => ({
+        ...product,
+        category:
+          categoriesById.get(String(product.category)) || product.category,
+      })),
+    ]),
+  );
+
+  return promotions.map((promotion) => {
+    const directProducts = (promotion.products || []).filter(Boolean);
+    if (directProducts.length > 0) {
+      return { ...promotion, products: directProducts };
+    }
+
+    const categoryIds = categoryIdsByPromotion.get(String(promotion._id));
+    if (!categoryIds) return { ...promotion, products: [] };
+    const seenProductIds = new Set();
+    const products = [];
+    for (const categoryId of categoryIds) {
+      for (const product of productsByCategory.get(categoryId) || []) {
+        const productId = String(product._id);
+        if (seenProductIds.has(productId)) continue;
+        seenProductIds.add(productId);
+        products.push(product);
+        if (products.length === 100) break;
+      }
+      if (products.length === 100) break;
+    }
+    return { ...promotion, products };
+  });
+};
+
 const listPublicPromotions = async (_req, res) => {
   try {
     const now = new Date();
@@ -310,11 +438,7 @@ const listPublicPromotions = async (_req, res) => {
       .select("-pricingSnapshots -createdBy -__v")
       .sort({ updatedAt: -1 })
       .lean();
-    const populated = [];
-    for (const promotion of promotions) {
-      const products = await populatePromotionProducts(promotion);
-      populated.push({ ...promotion, products });
-    }
+    const populated = await populatePublicPromotionProducts(promotions);
     return res.json({
       success: true,
       promotions: populated,

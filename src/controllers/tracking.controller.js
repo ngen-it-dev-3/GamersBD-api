@@ -255,14 +255,33 @@ const getCustomerJourneyByUser = async (req, res) => {
       (left, right) =>
         new Date(left.occurredAt).getTime() - new Date(right.occurredAt).getTime(),
     );
+    const productIds = [
+      ...new Set(
+        events
+          .map((event) => event.productId)
+          .filter((productId) => mongoose.isValidObjectId(productId)),
+      ),
+    ];
+    const products = productIds.length
+      ? await Product.find({ _id: { $in: productIds } }).select("name").lean()
+      : [];
+    const productNames = new Map(
+      products.map((product) => [String(product._id), product.name]),
+    );
+    const eventsWithProductNames = events.map((event) => ({
+      ...event,
+      productName: productNames.get(String(event.productId)) || null,
+    }));
     return res.json({
       success: true,
       journey: {
         browserId: tracking.browserId,
         consentedAt: tracking.consentedAt,
         lastUpdatedAt: tracking.updatedAt,
-        pageTrail: events.filter((event) => event.eventType === "page_view"),
-        events,
+        pageTrail: eventsWithProductNames.filter(
+          (event) => event.eventType === "page_view",
+        ),
+        events: eventsWithProductNames,
       },
     });
   } catch (error) {

@@ -5,6 +5,7 @@ const Product = require("../src/models/Product");
 const UserTracking = require("../src/models/UserTracking");
 const {
   deleteTrackingData,
+  getCustomerJourneyByUser,
   recordEvent,
   updateConsent,
 } = require("../src/controllers/tracking.controller");
@@ -248,5 +249,48 @@ test("tracking deletion validates browser ID and removes saved data", async () =
     assert.equal(response.body.trackingDataDeleted, true);
   } finally {
     UserTracking.deleteOne = originalDeleteOne;
+  }
+});
+
+test("customer journey includes product names for tracked product IDs", async () => {
+  const originalTrackingFindOne = UserTracking.findOne;
+  const originalProductFind = Product.find;
+  let productFilter;
+  UserTracking.findOne = () => ({
+    select() {
+      return this;
+    },
+    lean: async () => ({
+      browserId,
+      consentedAt: new Date("2025-01-01T00:00:00Z"),
+      updatedAt: new Date("2025-01-02T00:00:00Z"),
+      events: [
+        { eventType: "product_view", productId, occurredAt: new Date("2025-01-01T01:00:00Z") },
+        { eventType: "cart_add", productId: "abcdefabcdefabcdefabcdef", occurredAt: new Date("2025-01-01T02:00:00Z") },
+      ],
+    }),
+  });
+  Product.find = (filter) => {
+    productFilter = filter;
+    return {
+      select() {
+        return this;
+      },
+      lean: async () => [{ _id: productId, name: "Gaming Controller" }],
+    };
+  };
+
+  try {
+    const response = createResponse();
+    await getCustomerJourneyByUser(
+      { params: { userId: "abcdefabcdefabcdefabcdef" } },
+      response,
+    );
+    assert.deepEqual(productFilter._id.$in, [productId, "abcdefabcdefabcdefabcdef"]);
+    assert.equal(response.body.journey.events[0].productName, "Gaming Controller");
+    assert.equal(response.body.journey.events[1].productName, null);
+  } finally {
+    UserTracking.findOne = originalTrackingFindOne;
+    Product.find = originalProductFind;
   }
 });
