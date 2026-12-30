@@ -928,28 +928,35 @@ const trackOrderByNumber = async (req, res) => {
     const orderNumber = typeof req.query.orderNumber === "string"
       ? req.query.orderNumber.trim().toUpperCase()
       : "";
-    const email = typeof req.query.email === "string"
-      ? req.query.email.trim().toLowerCase()
-      : "";
-    if (!orderNumber || !email) {
+    if (!/^[A-Z0-9-]{1,40}$/.test(orderNumber)) {
       return res.status(400).json({
         success: false,
-        message: "Order number and email are required",
+        message: "A valid order number is required",
       });
     }
 
     const order = await Order.findOne({ orderNumber })
-      .populate("user", "name email phone")
-      .populate("items.product", "name price images");
+      .select("orderNumber status createdAt updatedAt statusHistory");
 
-    if (!order || order.user?.email?.trim().toLowerCase() !== email) {
+    if (!order) {
       return res.status(404).json({
         success: false,
-        message: "Order not found. Please check your order number and email.",
+        message: "Order not found. Please check the order number.",
       });
     }
 
-    return res.json({ success: true, order });
+    return res.json({
+      success: true,
+      order: {
+        orderNumber: order.orderNumber,
+        status: order.status,
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt,
+        statusHistory: Array.isArray(order.statusHistory)
+          ? order.statusHistory.map(({ status, updatedAt }) => ({ status, updatedAt }))
+          : [],
+      },
+    });
   } catch (error) {
     console.error("Track order by number error:", error);
     return res.status(500).json({

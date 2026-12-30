@@ -19,9 +19,13 @@ const createResponse = () => ({
   },
 });
 
-const createOrderQuery = (order, populatedFields) => ({
+const createOrderQuery = (order, queryCalls) => ({
   populate(path, fields) {
-    populatedFields.push([path, fields]);
+    queryCalls.push(["populate", path, fields]);
+    return this;
+  },
+  select(fields) {
+    queryCalls.push(["select", fields]);
     return this;
   },
   then(resolve, reject) {
@@ -29,40 +33,58 @@ const createOrderQuery = (order, populatedFields) => ({
   },
 });
 
-test("public order tracking requires the matching account email", async () => {
+test("public order tracking accepts only the order number and returns status-only data", async () => {
   const originalFindOne = Order.findOne;
-  let queriedOrder;
-  const populatedFields = [];
-  Order.findOne = () => createOrderQuery(
-    { user: { email: "buyer@example.com" } },
-    populatedFields,
-  );
+  const queryCalls = [];
+  const privateOrderData = {
+    orderNumber: "ORD-260101-1234",
+    status: "shipped",
+    createdAt: "2026-01-01T10:00:00.000Z",
+    updatedAt: "2026-01-02T10:00:00.000Z",
+    statusHistory: [{
+      status: "shipped",
+      updatedAt: "2026-01-02T10:00:00.000Z",
+      note: "Private internal note",
+    }],
+    shippingAddress: { name: "Buyer", street: "Private address" },
+    total: 2500,
+    payment: { method: "card" },
+    user: { email: "buyer@example.com" },
+    items: [{ product: "private-product-id" }],
+  };
+  Order.findOne = (filter) => {
+    assert.deepEqual(filter, { orderNumber: "ORD-260101-1234" });
+    return createOrderQuery(privateOrderData, queryCalls);
+  };
 
   try {
-    const missingEmail = createResponse();
+    const missingOrderNumber = createResponse();
     await trackOrderByNumber(
-      { query: { orderNumber: "ORD-1" } },
-      missingEmail,
+      { query: {} },
+      missingOrderNumber,
     );
-    assert.equal(missingEmail.statusCode, 400);
+    assert.equal(missingOrderNumber.statusCode, 400);
+    assert.deepEqual(queryCalls, []);
 
-    const wrongEmail = createResponse();
+    const response = createResponse();
     await trackOrderByNumber(
-      { query: { orderNumber: "ORD-1", email: "other@example.com" } },
-      wrongEmail,
+      { query: { orderNumber: "ord-260101-1234" } },
+      response,
     );
-    assert.equal(wrongEmail.statusCode, 404);
-    assert.equal(wrongEmail.body.order, undefined);
-
-    const matchingEmail = createResponse();
-    await trackOrderByNumber(
-      { query: { orderNumber: "ord-1", email: " BUYER@example.com " } },
-      matchingEmail,
-    );
-    assert.equal(matchingEmail.statusCode, 200);
-    assert.deepEqual(populatedFields[0], ["user", "name email phone"]);
-    queriedOrder = matchingEmail.body.order;
-    assert.equal(queriedOrder.user.email, "buyer@example.com");
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(queryCalls, [
+      ["select", "orderNumber status createdAt updatedAt statusHistory"],
+    ]);
+    assert.deepEqual(response.body.order, {
+      orderNumber: privateOrderData.orderNumber,
+      status: privateOrderData.status,
+      createdAt: privateOrderData.createdAt,
+      updatedAt: privateOrderData.updatedAt,
+      statusHistory: [{
+        status: "shipped",
+        updatedAt: "2026-01-02T10:00:00.000Z",
+      }],
+    });
   } finally {
     Order.findOne = originalFindOne;
   }
@@ -70,12 +92,12 @@ test("public order tracking requires the matching account email", async () => {
 
 test("admin order tracking looks up by order number without returning email", async () => {
   const originalFindOne = Order.findOne;
-  const populatedFields = [];
+  const queryCalls = [];
   Order.findOne = (filter) => {
     assert.deepEqual(filter, { orderNumber: "ORD-2" });
     return createOrderQuery(
       { orderNumber: "ORD-2", user: { name: "Buyer", phone: "0123" } },
-      populatedFields,
+      queryCalls,
     );
   };
 
@@ -86,7 +108,10 @@ test("admin order tracking looks up by order number without returning email", as
       response,
     );
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(populatedFields[0], ["user", "name phone"]);
+    assert.deepEqual(queryCalls, [
+      ["populate", "user", "name phone"],
+      ["populate", "items.product", "name price images"],
+    ]);
     assert.equal(response.body.order.user.email, undefined);
   } finally {
     Order.findOne = originalFindOne;

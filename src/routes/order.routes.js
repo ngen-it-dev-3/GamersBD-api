@@ -1,5 +1,6 @@
 // routes/order.routes.js
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const { protect, optionalProtect } = require('../middleware/auth.middleware');
 const { authorizePermission } = require('../middleware/rolePermissions');
@@ -29,9 +30,20 @@ const {
   previewInvoice
 } = require('../controllers/invoice.controller');
 
+const publicOrderTrackingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many order lookup attempts. Please try again later.",
+  },
+});
+
 // Checkout accepts guest customers; all order-management routes stay protected.
 router.post('/checkout', optionalProtect, createOrder);
-router.get('/track', trackOrderByNumber);
+router.get('/track', publicOrderTrackingLimiter, trackOrderByNumber);
 
 // Admin/Editor routes
 router.get('/admin/track/:orderNumber', protect, authorizePermission('orders:read'), trackAdminOrderByNumber);
