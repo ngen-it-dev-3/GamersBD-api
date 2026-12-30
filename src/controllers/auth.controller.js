@@ -19,12 +19,12 @@ const generateToken = (id, role) => {
 ========================= */
 const register = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password, phone, dateOfBirth, gender } = req.body;
 
-    if (!name || !email || !password) {
+    if (!name || !email || !password || !phone) {
       return res.status(400).json({
         success: false,
-        message: 'Name, email and password are required'
+        message: 'Name, email, password and phone are required'
       });
     }
 
@@ -54,7 +54,10 @@ const register = async (req, res) => {
       email: normalizedEmail,
       password,
       firstName,
-      lastName
+      lastName,
+      phone: String(phone).trim(),
+      ...(dateOfBirth ? { dateOfBirth: new Date(dateOfBirth) } : {}),
+      ...(gender ? { gender } : {}),
     });
 
     const token = generateToken(user._id, user.role);

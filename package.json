@@ -6,6 +6,7 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "prod": "NODE_ENV=production node server.js",
+    "seed:promotions": "node scripts/seed-promotions.js",
     "test": "node --test"
   },
   "dependencies": {

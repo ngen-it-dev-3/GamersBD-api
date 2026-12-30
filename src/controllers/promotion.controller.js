@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Product = require("../models/Product");
 const Promotion = require("../models/Promotion");
+const Category = require("../models/Category");
 const { clearProductCaches } = require("./product.controller");
 
 const roundPrice = (value) => Math.round(value * 100) / 100;
@@ -34,6 +35,7 @@ const isValidBannerImage = (value) =>
   (typeof value === "string" &&
     value.length <= 1000 &&
     (/^\/upload\/[a-zA-Z0-9._-]+$/.test(value) ||
+      /^\/banners\/[a-zA-Z0-9._-]+$/.test(value) ||
       /^https?:\/\/[^\s]+$/i.test(value)));
 
 const validatePromotionInput = (body = {}) => {
@@ -46,7 +48,11 @@ const validatePromotionInput = (body = {}) => {
     typeof body.bannerImage === "string" ? body.bannerImage.trim() : "";
   const discountType = body.discountType;
   const discountValue = Number(body.discountValue);
-  const productIds = body.products;
+  const productIds = Array.isArray(body.products) ? body.products : [];
+  const categoryIds = Array.isArray(body.categories) ? body.categories : [];
+  const productDiscounts = Array.isArray(body.productDiscounts)
+    ? body.productDiscounts
+    : [];
 
   if (!title || title.length > 100) return "Title is required and must be 100 characters or fewer";
   if (!slug) return "Enter a title that can be used to create a promotion URL";
@@ -54,15 +60,35 @@ const validatePromotionInput = (body = {}) => {
   if (summary.length > 220) return "Summary must be 220 characters or fewer";
   if (description.length > 3000) return "Description must be 3000 characters or fewer";
   if (!isValidBannerImage(bannerImage)) return "Banner image must be an uploaded image path or an HTTP(S) URL";
-  if (!["percentage", "fixed"].includes(discountType)) return "Discount type must be percentage or fixed amount";
+  if (!["percentage", "fixed", "bogo", "bundle"].includes(discountType)) return "Invalid discount type";
   if (!Number.isFinite(discountValue) || discountValue <= 0) return "Discount value must be greater than zero";
   if (discountType === "percentage" && discountValue >= 100) return "Percentage discount must be less than 100";
-  if (!Array.isArray(productIds) || productIds.length < 1 || productIds.length > 100) {
-    return "Select between 1 and 100 products";
+  if (productIds.length > 100) return "Select at most 100 products";
+  if (categoryIds.length > 50) return "Select at most 50 categories";
+  if (productIds.length === 0 && categoryIds.length === 0) {
+    return "Select at least one product or category";
   }
   if (productIds.some((id) => !mongoose.isValidObjectId(id))) return "One or more selected product IDs are invalid";
+  if (categoryIds.some((id) => !mongoose.isValidObjectId(id))) return "One or more selected category IDs are invalid";
   const uniqueIds = [...new Set(productIds.map(String))];
   if (uniqueIds.length !== productIds.length) return "A product can only be selected once";
+  const normalizedOverrides = [];
+  for (const override of productDiscounts) {
+    if (!mongoose.isValidObjectId(override?.productId)) return "A product discount has an invalid product ID";
+    if (!["percentage", "fixed"].includes(override.discountType)) return "Product override type must be percentage or fixed";
+    const value = Number(override.discountValue);
+    if (!Number.isFinite(value) || value <= 0) return "Product override value must be greater than zero";
+    if (override.discountType === "percentage" && value >= 100) return "Product percentage override must be less than 100";
+    normalizedOverrides.push({
+      productId: String(override.productId),
+      discountType: override.discountType,
+      discountValue: value,
+    });
+  }
+  const startsAt = body.startsAt ? new Date(body.startsAt) : new Date();
+  const endsAt = body.endsAt ? new Date(body.endsAt) : null;
+  if (Number.isNaN(startsAt.getTime()) || (endsAt && Number.isNaN(endsAt.getTime()))) return "Promotion dates are invalid";
+  if (endsAt && endsAt <= startsAt) return "Promotion expiry must be after its start date";
 
   return {
     title,
@@ -70,9 +96,26 @@ const validatePromotionInput = (body = {}) => {
     summary,
     description,
     bannerImage,
+    template: ["classic", "hero", "countdown", "minimal"].includes(body.template)
+      ? body.template
+      : "classic",
+    zone: ["Sports", "Gym", "Kids", "Gaming", "All"].includes(body.zone) ? body.zone : "All",
+    offerType: ["Promo", "Coupon", "Buy & get free", "Stock clearance", "Festival", "Flash deal", "Bundle"].includes(body.offerType)
+      ? body.offerType
+      : "Promo",
     discountType,
     discountValue,
+    bigBadge: typeof body.bigBadge === "string" ? body.bigBadge.trim().slice(0, 40) : "",
+    couponCode: typeof body.couponCode === "string" ? body.couponCode.trim().toUpperCase().slice(0, 32) : "",
+    startsAt,
+    endsAt,
+    stockLeft: body.stockLeft === "" || body.stockLeft == null ? null : Number(body.stockLeft),
+    featured: body.featured === true || body.featured === "true",
+    isCouponOfTheDay: body.isCouponOfTheDay === true || body.isCouponOfTheDay === "true",
+    isFlashDeal: body.isFlashDeal === true || body.isFlashDeal === "true",
+    categories: [...new Set(categoryIds.map(String))],
     products: uniqueIds,
+    productDiscounts: normalizedOverrides,
   };
 };
 
@@ -106,10 +149,15 @@ const applyPromotionToProducts = async (promotion, products) => {
       }
 
       const snapshot = capturePricing(product);
+      const override = (promotion.productDiscounts || []).find(
+        (item) => String(item.productId) === String(product._id),
+      );
+      const discountType = override?.discountType || promotion.discountType;
+      const discountValue = override?.discountValue ?? promotion.discountValue;
       const productPrice = calculatePromotionPrice(
         product.price,
-        promotion.discountType,
-        promotion.discountValue,
+        discountType,
+        discountValue,
       );
       if (productPrice == null) {
         const error = new Error(`The discount is too large for ${product.name}`);
@@ -135,8 +183,8 @@ const applyPromotionToProducts = async (promotion, products) => {
       for (const variant of product.variants || []) {
         const variantPrice = calculatePromotionPrice(
           variant.price ?? product.price,
-          promotion.discountType,
-          promotion.discountValue,
+          discountType,
+          discountValue,
         );
         if (variantPrice == null) {
           const error = new Error(
@@ -216,9 +264,43 @@ const restorePromotionProducts = async (promotion) => {
   }
 };
 
+const promotionIsCurrentlyActive = (promotion, now = new Date()) =>
+  promotion.isActive &&
+  (!promotion.startsAt || new Date(promotion.startsAt) <= now) &&
+  (!promotion.endsAt || new Date(promotion.endsAt) > now);
+
+const populatePromotionProducts = async (promotion) => {
+  const directProducts = (promotion.products || []).filter(Boolean);
+  if (directProducts.length > 0) return directProducts;
+  if (!promotion.categories?.length) return [];
+  const selectedCategoryIds = promotion.categories.map(String);
+  const childCategories = await Category.find({
+    parent: { $in: promotion.categories },
+    isActive: true,
+  }).select("_id");
+  const categoryIds = [
+    ...selectedCategoryIds,
+    ...childCategories.map((category) => String(category._id)),
+  ];
+  const products = await Product.find({
+    category: { $in: categoryIds },
+    isActive: true,
+  })
+    .select("name slug price discountPrice mainImage images stock category")
+    .populate("category", "name slug")
+    .limit(100)
+    .lean();
+  return products;
+};
+
 const listPublicPromotions = async (_req, res) => {
   try {
-    const promotions = await Promotion.find({ isActive: true })
+    const now = new Date();
+    const promotions = await Promotion.find({
+      isActive: true,
+      startsAt: { $lte: now },
+      $or: [{ endsAt: null }, { endsAt: { $gt: now } }],
+    })
       .populate({
         path: "products",
         match: { isActive: true },
@@ -228,12 +310,14 @@ const listPublicPromotions = async (_req, res) => {
       .select("-pricingSnapshots -createdBy -__v")
       .sort({ updatedAt: -1 })
       .lean();
+    const populated = [];
+    for (const promotion of promotions) {
+      const products = await populatePromotionProducts(promotion);
+      populated.push({ ...promotion, products });
+    }
     return res.json({
       success: true,
-      promotions: promotions.map((promotion) => ({
-        ...promotion,
-        products: (promotion.products || []).filter(Boolean),
-      })),
+      promotions: populated,
     });
   } catch (error) {
     console.error("Public promotions list error:", error);
@@ -243,9 +327,12 @@ const listPublicPromotions = async (_req, res) => {
 
 const getPublicPromotion = async (req, res) => {
   try {
+    const now = new Date();
     const promotion = await Promotion.findOne({
       slug: req.params.slug,
       isActive: true,
+      startsAt: { $lte: now },
+      $or: [{ endsAt: null }, { endsAt: { $gt: now } }],
     })
       .populate({
         path: "products",
@@ -258,11 +345,12 @@ const getPublicPromotion = async (req, res) => {
     if (!promotion) {
       return res.status(404).json({ success: false, message: "Promotion not found" });
     }
+    const products = await populatePromotionProducts(promotion);
     return res.json({
       success: true,
       promotion: {
         ...promotion,
-        products: (promotion.products || []).filter(Boolean),
+        products,
       },
     });
   } catch (error) {
@@ -294,10 +382,20 @@ const createPromotion = async (req, res) => {
       _id: { $in: input.products },
       isActive: true,
     });
+    const categories = await Category.find({
+      _id: { $in: input.categories },
+      isActive: true,
+    }).select("_id");
     if (products.length !== input.products.length) {
       return res.status(400).json({
         success: false,
         message: "One or more selected products are unavailable",
+      });
+    }
+    if (categories.length !== input.categories.length) {
+      return res.status(400).json({
+        success: false,
+        message: "One or more selected categories are unavailable",
       });
     }
     const promotion = await Promotion.create({
@@ -341,10 +439,20 @@ const updatePromotion = async (req, res) => {
       _id: { $in: input.products },
       isActive: true,
     }).select("_id");
+    const categories = await Category.find({
+      _id: { $in: input.categories },
+      isActive: true,
+    }).select("_id");
     if (products.length !== input.products.length) {
       return res.status(400).json({
         success: false,
         message: "One or more selected products are unavailable",
+      });
+    }
+    if (categories.length !== input.categories.length) {
+      return res.status(400).json({
+        success: false,
+        message: "One or more selected categories are unavailable",
       });
     }
     Object.assign(promotion, input);

@@ -2,6 +2,7 @@ const UserTracking = require("../models/UserTracking");
 const Product = require("../models/Product");
 const Category = require("../models/Category");
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 const { isKidsTrackingContext, isValidBrowserId } = require("../services/trackingPolicy");
 
 const TRACKABLE_EVENTS = new Set([
@@ -11,6 +12,15 @@ const TRACKABLE_EVENTS = new Set([
   "wishlist",
   "cart_add",
   "search",
+  "page_view",
+  "module_click",
+  "filter",
+  "drawer_dismiss",
+  "drawer_save",
+  "coupon_copy",
+  "coupon_apply",
+  "checkout_dropoff",
+  "ai_chat",
 ]);
 const TRACKABLE_STORES = new Set(["general", "gaming", "sports", "fitness"]);
 
@@ -89,6 +99,8 @@ const recordEvent = async (req, res) => {
       productId,
       categorySlug,
       pathname,
+      metadata,
+      userId,
     } = req.body;
 
     if (
@@ -98,6 +110,8 @@ const recordEvent = async (req, res) => {
       (productId !== undefined &&
         (typeof productId !== "string" || !mongoose.isValidObjectId(productId))) ||
       (categorySlug !== undefined && typeof categorySlug !== "string")
+      || (pathname !== undefined && typeof pathname !== "string")
+      || (metadata !== undefined && (typeof metadata !== "object" || Array.isArray(metadata)))
     ) {
       return res.status(400).json({
         success: false,
@@ -124,6 +138,7 @@ const recordEvent = async (req, res) => {
     await UserTracking.updateOne(
       { browserId },
       {
+        ...(mongoose.isValidObjectId(userId) ? { $set: { userId } } : {}),
         $push: {
           events: {
             $each: [
@@ -134,6 +149,25 @@ const recordEvent = async (req, res) => {
                 ...(typeof categorySlug === "string"
                   ? { categorySlug: categorySlug.slice(0, 80) }
                   : {}),
+                ...(typeof pathname === "string" ? { pathname: pathname.slice(0, 500) } : {}),
+                ...(metadata && typeof metadata === "object"
+                  ? {
+                      metadata: {
+                        ...metadata,
+                        ipHash: crypto
+                          .createHash("sha256")
+                          .update(String(req.ip || "").trim())
+                          .digest("hex"),
+                      },
+                    }
+                  : {
+                      metadata: {
+                        ipHash: crypto
+                          .createHash("sha256")
+                          .update(String(req.ip || "").trim())
+                          .digest("hex"),
+                      },
+                    }),
               },
             ],
             $slice: -500,
@@ -173,4 +207,74 @@ const deleteTrackingData = async (req, res) => {
   }
 };
 
-module.exports = { deleteTrackingData, recordEvent, updateConsent };
+const getCustomerJourney = async (req, res) => {
+  try {
+    const { browserId } = req.params;
+    if (!isValidBrowserId(browserId)) {
+      return res.status(400).json({ success: false, message: "Invalid browser ID" });
+    }
+    const tracking = await UserTracking.findOne({ browserId })
+      .select("browserId consentedAt events updatedAt")
+      .lean();
+    if (!tracking) {
+      return res.status(404).json({ success: false, message: "Customer tracking record not found" });
+    }
+    const events = (tracking.events || []).sort(
+      (left, right) =>
+        new Date(left.occurredAt).getTime() - new Date(right.occurredAt).getTime(),
+    );
+    const pageViews = events.filter((event) => event.eventType === "page_view");
+    return res.json({
+      success: true,
+      journey: {
+        browserId: tracking.browserId,
+        consentedAt: tracking.consentedAt,
+        lastUpdatedAt: tracking.updatedAt,
+        pageTrail: pageViews,
+        events,
+      },
+    });
+  } catch (error) {
+    console.error("Customer journey lookup failed:", error);
+    return res.status(500).json({ success: false, message: "Could not load customer journey" });
+  }
+};
+
+const getCustomerJourneyByUser = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.userId)) {
+      return res.status(400).json({ success: false, message: "Invalid customer ID" });
+    }
+    const tracking = await UserTracking.findOne({ userId: req.params.userId })
+      .select("browserId consentedAt events updatedAt")
+      .lean();
+    if (!tracking) {
+      return res.status(404).json({ success: false, message: "Customer tracking record not found" });
+    }
+    const events = (tracking.events || []).sort(
+      (left, right) =>
+        new Date(left.occurredAt).getTime() - new Date(right.occurredAt).getTime(),
+    );
+    return res.json({
+      success: true,
+      journey: {
+        browserId: tracking.browserId,
+        consentedAt: tracking.consentedAt,
+        lastUpdatedAt: tracking.updatedAt,
+        pageTrail: events.filter((event) => event.eventType === "page_view"),
+        events,
+      },
+    });
+  } catch (error) {
+    console.error("Customer journey lookup failed:", error);
+    return res.status(500).json({ success: false, message: "Could not load customer journey" });
+  }
+};
+
+module.exports = {
+  deleteTrackingData,
+  getCustomerJourney,
+  getCustomerJourneyByUser,
+  recordEvent,
+  updateConsent,
+};

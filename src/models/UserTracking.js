@@ -4,7 +4,23 @@ const trackingEventSchema = new mongoose.Schema(
   {
     eventType: {
       type: String,
-      enum: ["product_view", "category_visit", "compare", "wishlist", "cart_add", "search"],
+      enum: [
+        "product_view",
+        "category_visit",
+        "compare",
+        "wishlist",
+        "cart_add",
+        "search",
+        "page_view",
+        "module_click",
+        "filter",
+        "drawer_dismiss",
+        "drawer_save",
+        "coupon_copy",
+        "coupon_apply",
+        "checkout_dropoff",
+        "ai_chat",
+      ],
       required: true,
     },
     store: {
@@ -14,6 +30,8 @@ const trackingEventSchema = new mongoose.Schema(
     },
     productId: { type: String, maxlength: 64 },
     categorySlug: { type: String, maxlength: 80 },
+    pathname: { type: String, maxlength: 500 },
+    metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
     occurredAt: { type: Date, default: Date.now },
   },
   { _id: false },
@@ -21,6 +39,12 @@ const trackingEventSchema = new mongoose.Schema(
 
 const userTrackingSchema = new mongoose.Schema(
   {
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true,
+    },
     browserId: {
       type: String,
       required: true,

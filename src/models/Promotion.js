@@ -72,9 +72,27 @@ const promotionSchema = new mongoose.Schema(
       maxlength: 1000,
       default: "",
     },
+    template: {
+      type: String,
+      enum: ["classic", "hero", "countdown", "minimal"],
+      default: "classic",
+      index: true,
+    },
+    zone: {
+      type: String,
+      enum: ["Sports", "Gym", "Kids", "Gaming", "All"],
+      default: "All",
+      index: true,
+    },
+    offerType: {
+      type: String,
+      enum: ["Promo", "Coupon", "Buy & get free", "Stock clearance", "Festival", "Flash deal", "Bundle"],
+      default: "Promo",
+      index: true,
+    },
     discountType: {
       type: String,
-      enum: ["percentage", "fixed"],
+      enum: ["percentage", "fixed", "bogo", "bundle"],
       required: true,
     },
     discountValue: {
@@ -82,13 +100,78 @@ const promotionSchema = new mongoose.Schema(
       required: true,
       min: 0.01,
     },
+    bigBadge: {
+      type: String,
+      trim: true,
+      maxlength: 40,
+      default: "",
+    },
+    couponCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      maxlength: 32,
+      default: "",
+    },
+    startsAt: {
+      type: Date,
+      default: Date.now,
+      index: true,
+    },
+    endsAt: {
+      type: Date,
+      default: null,
+      index: true,
+    },
+    stockLeft: {
+      type: Number,
+      min: 0,
+      max: 100,
+      default: null,
+    },
+    featured: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    isCouponOfTheDay: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    isFlashDeal: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    categories: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Category" }],
+      default: [],
+    },
     products: {
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Product" }],
-      validate: {
-        validator: (products) => Array.isArray(products) && products.length > 0,
-        message: "A promotion must include at least one product",
-      },
+      default: [],
     },
+    productDiscounts: [
+      {
+        productId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Product",
+          required: true,
+        },
+        discountType: {
+          type: String,
+          enum: ["percentage", "fixed"],
+          required: true,
+        },
+        discountValue: {
+          type: Number,
+          required: true,
+          min: 0.01,
+        },
+        _id: false,
+      },
+    ],
     pricingSnapshots: {
       type: [productPricingSnapshotSchema],
       default: [],

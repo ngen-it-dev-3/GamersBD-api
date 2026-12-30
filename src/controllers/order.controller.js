@@ -5,6 +5,7 @@ const Product = require("../models/Product");
 const User = require("../models/User");
 const Coupon = require("../models/Coupon");
 const mongoose = require("mongoose");
+const MarketingAutomation = require("../models/MarketingAutomation");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const emailService = require('../services/email.service');
@@ -209,6 +210,7 @@ const createOrder = async (req, res) => {
       payment,
       notes,
       couponCode,
+      marketingAutomationId,
       items: requestedItems,
     } = req.body;
 
@@ -371,12 +373,66 @@ const createOrder = async (req, res) => {
           message: "Coupon is invalid, expired, disabled, or fully used",
         });
       }
+      if (coupon.firstOrderOnly) {
+        const orderUserId = req.user?._id;
+        if (!orderUserId) {
+          return res.status(400).json({
+            success: false,
+            message: "This coupon is available only for a customer's first order",
+          });
+        }
+        const priorOrder = await Order.exists({
+          user: orderUserId,
+          orderStatus: { $ne: "cancelled" },
+        });
+        if (priorOrder) {
+          return res.status(400).json({
+            success: false,
+            message: "This coupon is available only on your first order",
+          });
+        }
+      }
       discount = calculateCouponDiscount(coupon, subtotal);
       if (discount === null) {
         return res.status(400).json({
           success: false,
           message: `Minimum order amount for this coupon is ৳${coupon.minOrderAmount}`,
         });
+      }
+    }
+    if (marketingAutomationId) {
+      if (!mongoose.isValidObjectId(marketingAutomationId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid marketing campaign",
+        });
+      }
+      const campaign = await MarketingAutomation.findOne({
+        _id: marketingAutomationId,
+        isActive: true,
+        startsAt: { $lte: new Date() },
+        endsAt: { $gt: new Date() },
+      });
+      if (!campaign) {
+        return res.status(400).json({
+          success: false,
+          message: "Marketing campaign is inactive or expired",
+        });
+      }
+      if (campaign.stockLimit != null && campaign.stockLimit <= 0) {
+        return res.status(409).json({
+          success: false,
+          message: "Marketing campaign stock is unavailable",
+        });
+      }
+      if (campaign.minimumMargin != null) {
+        const costBasis = subtotal * (campaign.minimumMargin / 100);
+        if (subtotal - discount < costBasis) {
+          return res.status(400).json({
+            success: false,
+            message: "Offer does not meet the minimum margin rule",
+          });
+        }
       }
     }
     const total = subtotal + shippingCost + tax - discount;
@@ -872,14 +928,10 @@ const trackOrderByNumber = async (req, res) => {
     const orderNumber = typeof req.query.orderNumber === "string"
       ? req.query.orderNumber.trim().toUpperCase()
       : "";
-    const email = typeof req.query.email === "string"
-      ? req.query.email.trim().toLowerCase()
-      : "";
-
-    if (!orderNumber || !email) {
+    if (!orderNumber) {
       return res.status(400).json({
         success: false,
-        message: "Order number and email are required",
+        message: "Order number is required",
       });
     }
 
@@ -887,10 +939,10 @@ const trackOrderByNumber = async (req, res) => {
       .populate("user", "name email phone")
       .populate("items.product", "name price images");
 
-    if (!order || order.user?.email?.toLowerCase() !== email) {
+    if (!order) {
       return res.status(404).json({
         success: false,
-        message: "Order not found. Please check your order number and email.",
+        message: "Order not found. Please check your order number.",
       });
     }
 

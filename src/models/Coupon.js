@@ -40,6 +40,32 @@ const couponSchema = new mongoose.Schema(
       type: Date,
       required: true,
     },
+    title: {
+      type: String,
+      trim: true,
+      maxlength: 160,
+      default: "",
+    },
+    zone: {
+      type: String,
+      enum: ["Sports", "Gym", "Kids", "Gaming", "All"],
+      default: "All",
+      index: true,
+    },
+    isCouponOfTheDay: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    firstOrderOnly: {
+      type: Boolean,
+      default: false,
+    },
+    audienceZone: {
+      type: String,
+      enum: ["Sports", "Gym", "Kids", "Gaming", "All"],
+      default: "All",
+    },
     usageLimit: {
       type: Number,
       default: null,

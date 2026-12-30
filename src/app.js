@@ -25,6 +25,7 @@ const orderRoutes = require("./routes/order.routes");
 const bkashRoutes = require("./routes/bkash.routes");
 const couponRoutes = require("./routes/coupon.routes");
 const promotionRoutes = require("./routes/promotion.routes");
+const marketingAutomationRoutes = require("./routes/marketingAutomation.routes");
 const afterSalesRoutes = require("./routes/afterSales.routes");
 const wishlistRoutes = require("./routes/wishlist.routes");
 const compareRoutes = require("./routes/compare.routes");
@@ -229,6 +230,7 @@ app.use("/api/orders", orderRoutes);
 app.use("/api/bkash", bkashRoutes);
 app.use("/api/coupons", couponRoutes);
 app.use("/api/promotions", promotionRoutes);
+app.use("/api/marketing-automation", marketingAutomationRoutes);
 app.use("/api/after-sales", afterSalesRoutes);
 
 // Wishlist routes

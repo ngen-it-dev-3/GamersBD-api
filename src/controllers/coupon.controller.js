@@ -103,6 +103,23 @@ const validateCoupon = async (req, res) => {
         message: "Coupon is invalid, expired, disabled, or fully used",
       });
     }
+    if (coupon.firstOrderOnly) {
+      const Order = require("../models/Order");
+      const userId = req.user?._id;
+      if (!userId) {
+        return res.status(400).json({
+          success: false,
+          message: "This coupon is available only for a customer's first order",
+        });
+      }
+      const priorOrder = await Order.exists({ user: userId, orderStatus: { $ne: "cancelled" } });
+      if (priorOrder) {
+        return res.status(400).json({
+          success: false,
+          message: "This coupon is available only on your first order",
+        });
+      }
+    }
 
     const discount = calculateCouponDiscount(coupon, subtotal);
     if (discount === null) {
@@ -149,6 +166,10 @@ const validateCouponInput = (body) => {
       : Number(body.usageLimit);
   const startsAt = body.startsAt ? new Date(body.startsAt) : new Date();
   const expiresAt = new Date(body.expiresAt);
+  const title = String(body.title || "").trim();
+  const zone = body.zone || "All";
+  const firstOrderOnly =
+    body.firstOrderOnly === true || body.firstOrderOnly === "true";
 
   if (!/^[A-Z0-9_-]{3,32}$/.test(code)) return "Coupon code must be 3-32 letters, numbers, underscores, or hyphens";
   if (!["fixed", "percentage"].includes(type)) return "Coupon type must be fixed or percentage";
@@ -161,6 +182,8 @@ const validateCouponInput = (body) => {
   if (Number.isNaN(startsAt.getTime()) || Number.isNaN(expiresAt.getTime()) || expiresAt <= startsAt) {
     return "Coupon expiry must be after its start date";
   }
+  if (title.length > 160) return "Coupon title must be 160 characters or fewer";
+  if (!["Sports", "Gym", "Kids", "Gaming", "All"].includes(zone)) return "Invalid coupon zone";
 
   return {
     code,
@@ -171,8 +194,36 @@ const validateCouponInput = (body) => {
     usageLimit,
     startsAt,
     expiresAt,
+    title,
+    zone,
+    isCouponOfTheDay:
+      body.isCouponOfTheDay === true || body.isCouponOfTheDay === "true",
+    firstOrderOnly,
+    audienceZone: body.audienceZone || zone,
     isActive: body.isActive !== false && body.isActive !== "false",
   };
+};
+
+const getCouponOfTheDay = async (_req, res) => {
+  try {
+    const now = new Date();
+    const coupon = await Coupon.findOne({
+      isActive: true,
+      isCouponOfTheDay: true,
+      startsAt: { $lte: now },
+      expiresAt: { $gt: now },
+      $or: [
+        { usageLimit: null },
+        { $expr: { $lt: ["$usedCount", "$usageLimit"] } },
+      ],
+    })
+      .sort({ updatedAt: -1 })
+      .lean();
+    return res.json({ success: true, coupon: coupon || null });
+  } catch (error) {
+    console.error("Coupon of the day error:", error);
+    return res.status(500).json({ success: false, message: "Could not load coupon of the day" });
+  }
 };
 
 const listCoupons = async (_req, res) => {
@@ -256,6 +307,7 @@ module.exports = {
   availableCouponFilter,
   calculateCouponDiscount,
   createCoupon,
+  getCouponOfTheDay,
   listCoupons,
   toggleCoupon,
   updateCoupon,
