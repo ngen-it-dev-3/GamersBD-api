@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   register,
   login,
+  googleLogin,
   getProfile,
   updateProfile,
   getUsers,
@@ -19,6 +20,13 @@ const rateLimit = require('express-rate-limit');
 const passwordResetLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const googleLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -60,6 +68,7 @@ router.get('/test', (req, res) => {
 // ====================================
 router.post('/register', register);
 router.post('/login', login);
+router.post('/google', googleLoginLimiter, googleLogin);
 router.post('/forgot-password', passwordResetLimiter, forgotPassword);
 router.post('/reset-password', resetPassword);
 

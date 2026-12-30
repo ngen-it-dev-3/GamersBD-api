@@ -3,7 +3,9 @@ const Role = require('../models/Role');
 const { getRolePermissions, rolePermissions } = require('../middleware/rolePermissions');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const { OAuth2Client } = require('google-auth-library');
 const emailService = require('../services/email.service');
+const googleOAuthClient = new OAuth2Client();
 
 /* =========================
    GENERATE JWT TOKEN
@@ -145,6 +147,114 @@ const login = async (req, res) => {
     res.status(500).json({
       success: false,
       message: error.message
+    });
+  }
+};
+
+const googleLogin = async (req, res) => {
+  try {
+    const { credential } = req.body;
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+
+    if (!clientId) {
+      return res.status(503).json({
+        success: false,
+        message: 'Google sign-in is not configured',
+      });
+    }
+
+    if (typeof credential !== 'string' || !credential) {
+      return res.status(400).json({
+        success: false,
+        message: 'Google credential is required',
+      });
+    }
+
+    const ticket = await googleOAuthClient.verifyIdToken({
+      idToken: credential,
+      audience: clientId,
+    });
+    const payload = ticket.getPayload();
+
+    if (!payload || !payload.sub || !payload.email || payload.email_verified !== true) {
+      return res.status(401).json({
+        success: false,
+        message: 'Google account could not be verified',
+      });
+    }
+
+    const email = payload.email.trim().toLowerCase();
+    let user = await User.findOne({
+      $or: [{ googleId: payload.sub }, { email }],
+    }).select('+googleId');
+
+    if (user?.googleId && user.googleId !== payload.sub) {
+      return res.status(409).json({
+        success: false,
+        message: 'This email is already linked to another Google account',
+      });
+    }
+
+    if (!user) {
+      const name = (payload.name || email.split('@')[0]).trim();
+      const nameParts = name.split(/\s+/);
+      user = await User.create({
+        name,
+        email,
+        password: crypto.randomBytes(32).toString('hex'),
+        firstName: nameParts[0] || '',
+        lastName: nameParts.slice(1).join(' '),
+        googleId: payload.sub,
+        emailVerified: true,
+        ...(payload.picture ? { avatar: payload.picture } : {}),
+      });
+    } else {
+      user.googleId = payload.sub;
+      user.emailVerified = true;
+      if (!user.avatar && payload.picture) user.avatar = payload.picture;
+      await user.save();
+    }
+
+    if (user.status !== 'active') {
+      return res.status(403).json({
+        success: false,
+        message: 'This account is not available',
+      });
+    }
+
+    const token = generateToken(user._id, user.role);
+    await user.updateLoginStats({
+      token,
+      device: req.headers['user-agent'] || 'Unknown',
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Google sign-in successful',
+      data: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        avatar: user.avatar,
+        emailVerified: user.emailVerified,
+        permissions: await getRolePermissions(user.role),
+        token,
+      },
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'This Google account is already linked to another user',
+      });
+    }
+    console.error('Google sign-in failed:', error);
+    return res.status(401).json({
+      success: false,
+      message: 'Google sign-in could not be verified',
     });
   }
 };
@@ -699,6 +809,7 @@ const deleteUser = async (req, res) => {
 module.exports = {
   register,
   login,
+  googleLogin,
   getProfile,
   updateProfile,
   changePassword,
