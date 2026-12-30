@@ -156,6 +156,38 @@ const getCacheKey = (prefix, params = {}) => {
   return `${prefix}_${JSON.stringify(params)}`;
 };
 
+const attachProductCounts = async (categories) => {
+  const productCounts = await Product.aggregate([
+    { $match: { isActive: true } },
+    { $group: { _id: "$category", count: { $sum: 1 } } },
+  ]);
+  const categoriesById = new Map(
+    categories.map((category) => [String(category._id), category]),
+  );
+  const countsById = new Map();
+
+  for (const productCount of productCounts) {
+    let category = categoriesById.get(String(productCount._id));
+    for (let depth = 0; category && depth < 8; depth += 1) {
+      const categoryId = String(category._id);
+      countsById.set(
+        categoryId,
+        (countsById.get(categoryId) || 0) + productCount.count,
+      );
+      const parentId =
+        category.parent && typeof category.parent === "object"
+          ? category.parent._id || category.parent
+          : category.parent;
+      category = parentId ? categoriesById.get(String(parentId)) : undefined;
+    }
+  }
+
+  return categories.map((category) => ({
+    ...category,
+    productCount: countsById.get(String(category._id)) || 0,
+  }));
+};
+
 // OPTIMIZED: Get all categories with caching
 const getCategories = async (req, res) => {
   try {
@@ -192,9 +224,11 @@ const getCategories = async (req, res) => {
         data: []
       });
     }
+
+    const categoriesWithProductCounts = await attachProductCounts(categories);
     
     // Store in cache
-    categoryCache.set(cacheKey, categories);
+    categoryCache.set(cacheKey, categoriesWithProductCounts);
     // Set cache headers for CDN/browser
     res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
     res.set('X-Cache', 'MISS');
@@ -202,8 +236,8 @@ const getCategories = async (req, res) => {
     
     res.status(200).json({
       success: true,
-      count: categories.length,
-      data: categories,
+      count: categoriesWithProductCounts.length,
+      data: categoriesWithProductCounts,
     });
   } catch (error) {
     console.error('Error in getCategories:', error);
@@ -247,13 +281,15 @@ const getCategoryTree = async (req, res) => {
         data: []
       });
     }
+
+    const categoriesWithProductCounts = await attachProductCounts(allCategories);
     
     // Build tree in memory - O(n) complexity
     const categoryMap = new Map();
     const roots = [];
     
     // First pass: create map of all categories
-    allCategories.forEach(cat => {
+    categoriesWithProductCounts.forEach(cat => {
       categoryMap.set(cat._id.toString(), { 
         ...cat, 
         subcategories: [],
@@ -262,7 +298,7 @@ const getCategoryTree = async (req, res) => {
     });
     
     // Second pass: build hierarchy
-    allCategories.forEach(cat => {
+    categoriesWithProductCounts.forEach(cat => {
       const node = categoryMap.get(cat._id.toString());
       if (cat.parent && categoryMap.has(cat.parent.toString())) {
         const parent = categoryMap.get(cat.parent.toString());

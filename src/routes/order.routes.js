@@ -11,6 +11,7 @@ const {
   getPaymentDetails,
   getOrderTracking,
   trackOrderByNumber,
+  trackAdminOrderByNumber,
   getAllOrders,
   updateOrderStatus,
   updatePaymentStatus,
@@ -33,6 +34,7 @@ router.post('/checkout', optionalProtect, createOrder);
 router.get('/track', trackOrderByNumber);
 
 // Admin/Editor routes
+router.get('/admin/track/:orderNumber', protect, authorizePermission('orders:read'), trackAdminOrderByNumber);
 router.get('/stats/dashboard', protect, authorizePermission('analytics:read'), getOrderStats);
 router.get('/stats/summary', protect, authorizePermission('orders:read'), getOrderStats);
 router.get('/', protect, authorizePermission('orders:read'), getAllOrders);

@@ -928,6 +928,42 @@ const trackOrderByNumber = async (req, res) => {
     const orderNumber = typeof req.query.orderNumber === "string"
       ? req.query.orderNumber.trim().toUpperCase()
       : "";
+    const email = typeof req.query.email === "string"
+      ? req.query.email.trim().toLowerCase()
+      : "";
+    if (!orderNumber || !email) {
+      return res.status(400).json({
+        success: false,
+        message: "Order number and email are required",
+      });
+    }
+
+    const order = await Order.findOne({ orderNumber })
+      .populate("user", "name email phone")
+      .populate("items.product", "name price images");
+
+    if (!order || order.user?.email?.trim().toLowerCase() !== email) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found. Please check your order number and email.",
+      });
+    }
+
+    return res.json({ success: true, order });
+  } catch (error) {
+    console.error("Track order by number error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Could not retrieve order status",
+    });
+  }
+};
+
+const trackAdminOrderByNumber = async (req, res) => {
+  try {
+    const orderNumber = typeof req.params.orderNumber === "string"
+      ? req.params.orderNumber.trim().toUpperCase()
+      : "";
     if (!orderNumber) {
       return res.status(400).json({
         success: false,
@@ -936,19 +972,19 @@ const trackOrderByNumber = async (req, res) => {
     }
 
     const order = await Order.findOne({ orderNumber })
-      .populate("user", "name email phone")
+      .populate("user", "name phone")
       .populate("items.product", "name price images");
 
     if (!order) {
       return res.status(404).json({
         success: false,
-        message: "Order not found. Please check your order number.",
+        message: "Order not found. Please check the order number.",
       });
     }
 
     return res.json({ success: true, order });
   } catch (error) {
-    console.error("Track order by number error:", error);
+    console.error("Admin order lookup failed:", error);
     return res.status(500).json({
       success: false,
       message: "Could not retrieve order status",
@@ -1538,6 +1574,7 @@ module.exports = {
   getPaymentDetails,
   getOrderTracking,
   trackOrderByNumber,
+  trackAdminOrderByNumber,
 
   // Admin/Editor functions
   getAllOrders,
