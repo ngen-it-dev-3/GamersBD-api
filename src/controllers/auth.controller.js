@@ -21,12 +21,28 @@ const generateToken = (id, role) => {
 ========================= */
 const register = async (req, res) => {
   try {
-    const { name, email, password, phone, dateOfBirth, gender } = req.body;
+    const { name, firstName, lastName, email, password, phone } = req.body;
 
-    if (!name || !email || !password || !phone) {
+    const normalizedFirstName = typeof firstName === 'string' ? firstName.trim() : '';
+    const normalizedLastName = typeof lastName === 'string' ? lastName.trim() : '';
+    const legacyName = typeof name === 'string' ? name.trim() : '';
+    const fullName = [normalizedFirstName, normalizedLastName].filter(Boolean).join(' ') || legacyName;
+    const normalizedPhone =
+      typeof phone === 'string' || typeof phone === 'number' ? String(phone).trim() : '';
+
+    if (
+      !fullName ||
+      ((normalizedFirstName || normalizedLastName) &&
+        (!normalizedFirstName || !normalizedLastName)) ||
+      typeof email !== 'string' ||
+      !email.trim() ||
+      typeof password !== 'string' ||
+      !password ||
+      !normalizedPhone
+    ) {
       return res.status(400).json({
         success: false,
-        message: 'Name, email, password and phone are required'
+        message: 'First name, last name, email, password and phone are required'
       });
     }
 
@@ -47,19 +63,17 @@ const register = async (req, res) => {
     }
 
     // Split name
-    const nameParts = name.split(' ');
-    const firstName = nameParts[0] || '';
-    const lastName = nameParts.slice(1).join(' ') || '';
+    const nameParts = legacyName.split(/\s+/);
+    const savedFirstName = normalizedFirstName || nameParts[0] || '';
+    const savedLastName = normalizedLastName || nameParts.slice(1).join(' ') || '';
 
     const user = await User.create({
-      name,
+      name: fullName,
       email: normalizedEmail,
       password,
-      firstName,
-      lastName,
-      phone: String(phone).trim(),
-      ...(dateOfBirth ? { dateOfBirth: new Date(dateOfBirth) } : {}),
-      ...(gender ? { gender } : {}),
+      firstName: savedFirstName,
+      lastName: savedLastName,
+      phone: normalizedPhone,
     });
 
     const token = generateToken(user._id, user.role);
