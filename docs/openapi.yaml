@@ -2452,6 +2452,10 @@ paths:
               properties:
                 browserId: { type: string, format: uuid }
                 consent: { type: boolean }
+                consentVersion:
+                  type: integer
+                  enum: [3]
+                  description: Required when consent is true; existing consent must be renewed for version 3.
                 store: { type: string, enum: [general, gaming, sports, fitness, kids] }
                 categorySlug: { type: string }
                 pathname: { type: string }
@@ -2478,11 +2482,19 @@ paths:
                 browserId: { type: string, format: uuid }
                 eventType:
                   type: string
-                  enum: [product_view, category_visit, compare, wishlist, cart_add, search]
+                  enum: [product_view, category_visit, compare, wishlist, cart_add, search, ai_chat]
                 store: { type: string, enum: [general, gaming, sports, fitness] }
                 productId: { type: string }
                 categorySlug: { type: string }
                 pathname: { type: string }
+                metadata:
+                  type: object
+                  additionalProperties: true
+                  description: For ai_chat events, includes the prompt, assistant response, language, intent, and match status.
+                clientTimeZone:
+                  type: string
+                  maxLength: 64
+                  description: Client time zone included only with current tracking consent.
       responses:
         "201":
           $ref: "#/components/responses/Success"

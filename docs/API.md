@@ -230,23 +230,44 @@ check the product before retrying such a request.
 ## Privacy and consent-based tracking
 
 The storefront displays Privacy settings on every customer page. Tracking
-defaults to off; a random UUID v4 browser ID is created only after opt-in and
-is not joined to an account, email, or IP address. Product views, comparison,
-wishlist additions, and cart additions are recorded only with consent.
+defaults to off. Current consent version 3 is required before activity is
+recorded; existing visitors must opt in again because the collected details
+changed. After opt-in, the server stores the browser name and latest IP address,
+looks up an approximate country from a local MaxMind GeoLite2 country database,
+records the device time zone sent with each event, and stores AI chat prompts
+and assistant replies. The IP is not sent to an external geolocation service,
+and precise GPS location is not collected.
+Location may be inaccurate or unavailable. Activity is linked to a random UUID
+v4 browser ID and, when the visitor is signed in, the associated account.
+Product views, comparisons, wishlist additions, and cart additions are recorded
+only with current consent.
 Product/category ancestry is checked on the server so a client cannot report a
 Kids product as belonging to another store. Kids activity is never stored.
-Tracking documents retain at most 500 events and expire after 90 days without
-activity.
+Tracking documents retain at most 500 events and expire 90 days after the
+latest activity. Turning tracking off deletes the full tracking record.
+Customer 360 displays country-level IP estimates and links to MaxMind for GeoLite2
+database attribution.
 Legacy product, blog, and FAQ view counters are no longer incremented on
 ordinary page loads because those requests do not prove consent. Use the
 consented anonymous event history for eligible product activity.
 
-- `POST /api/tracking/consent` with `{ browserId, consent, pathname, categorySlug? }`
-  saves or withdraws consent.
+- `POST /api/tracking/consent` with `{ browserId, consent, consentVersion: 3, pathname, categorySlug? }`
+  saves or withdraws consent. Version 3 is required when enabling tracking.
 - `POST /api/tracking/events` accepts an opted-in event type (`product_view`,
-  `category_visit`, `compare`, `wishlist`, `cart_add`, or `search`), store, and
-  optional product/category reference. It rejects requests without recorded
-  consent.
+  `category_visit`, `compare`, `wishlist`, `cart_add`, `search`, or `ai_chat`),
+  store, and optional product/category reference and `clientTimeZone`. AI chat
+  event metadata contains the prompt and assistant response. The server derives
+  the IP address and browser name from the request; it rejects requests without
+  current consent.
+- `GET /api/tracking/journey/user/:userId` and
+  `GET /api/tracking/journey/:browserId` require the `marketing:manage`
+  permission. Their journey response includes `clientDetails` with the latest
+  browser name, IP address, approximate country/country code, device time zone,
+  and last-seen time. The user journey also includes the customer's current
+  wishlist and cart products with image paths; tracked product events include
+  product names and image paths when the product still exists. The random
+  browser ID remains an internal lookup key and is not shown in the Customer
+  360 overview.
 - `DELETE /api/tracking/data/:browserId` deletes server-side history. The
   privacy control also clears browser-local recently viewed products and the
   local browser ID when tracking is turned off.

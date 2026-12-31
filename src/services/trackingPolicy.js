@@ -1,4 +1,5 @@
 const KIDS_SLUGS = new Set(["kids", "kids-zone", "kid-zone"]);
+const TRACKING_CONSENT_VERSION = 3;
 
 const isKidsTrackingContext = ({ store, categorySlug, pathname } = {}) => {
   if (String(store || "").toLowerCase() === "kids") return true;
@@ -16,4 +17,8 @@ const isValidBrowserId = (browserId) =>
     browserId,
   );
 
-module.exports = { isKidsTrackingContext, isValidBrowserId };
+module.exports = {
+  TRACKING_CONSENT_VERSION,
+  isKidsTrackingContext,
+  isValidBrowserId,
+};

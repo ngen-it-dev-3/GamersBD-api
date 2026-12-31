@@ -37,6 +37,20 @@ const trackingEventSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const clientDetailsSchema = new mongoose.Schema(
+  {
+    browserName: { type: String, maxlength: 40 },
+    ipAddress: { type: String, maxlength: 45 },
+    location: {
+      countryName: { type: String, maxlength: 100 },
+      countryCode: { type: String, maxlength: 2 },
+    },
+    timeZone: { type: String, maxlength: 64 },
+    lastSeenAt: { type: Date },
+  },
+  { _id: false },
+);
+
 const userTrackingSchema = new mongoose.Schema(
   {
     userId: {
@@ -52,6 +66,8 @@ const userTrackingSchema = new mongoose.Schema(
       match: /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
     },
     consentedAt: { type: Date, required: true },
+    consentVersion: { type: Number, default: 1 },
+    clientDetails: { type: clientDetailsSchema, default: undefined },
     events: { type: [trackingEventSchema], default: [] },
   },
   { timestamps: true },
